@@ -24,7 +24,7 @@ export async function paginaLoja() {
 
   const { data, error } = await supabase
     .from('modelos')
-    .select('id,nome,descricao,preco,capa_path,disponivel')
+    .select('id,codigo,nome,descricao,preco,capa_path,disponivel')
     .eq('disponivel', true)
     .order('criado_em', { ascending: false })
 
@@ -82,6 +82,7 @@ export async function paginaLoja() {
     btn.onclick = () => {
       adicionar({
         id: m.id,
+        codigo: m.codigo ?? m.sku ?? String(m.id),
         nome: m.nome,
         preco: m.preco,
         capa: urlPublica(m.capa_path),

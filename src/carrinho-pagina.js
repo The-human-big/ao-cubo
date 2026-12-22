@@ -2,8 +2,8 @@ import { CONTATO } from './config.js'
 import { supabase } from './supabase.js'
 import { topoPortal } from './topo.js'
 import {
-  getCarrinho, remover, mudarQtd, fmtBRL, itensTexto,
-  totalTexto, ligarContador, ehAtacado,
+  getCarrinho, remover, mudarQtd, limpar, fmtBRL, itensTexto,
+  totalTexto, ligarContador, ehAtacado, codigoItem,
 } from './carrinho.js'
 
 export function paginaCarrinho() {
@@ -70,6 +70,11 @@ export function paginaCarrinho() {
       const nome = document.createElement('strong')
       nome.textContent = ehAtacado(i) ? `${i.nome} (atacado)` : i.nome
 
+      const cod = codigoItem(i)
+      nome.textContent = ehAtacado(i)
+  ?   `${i.nome} (atacado) · #${cod}`
+  :   `${i.nome} · #${cod}`
+
       const preco = document.createElement('span')
       preco.className = 'muted'
       preco.textContent = fmtBRL(i.preco)
@@ -123,60 +128,66 @@ export function paginaCarrinho() {
     if (carrinhoMisto) finalizar.disabled = true
   }
 
-  finalizar.onclick = async () => {
-    const itens = getCarrinho()
-    const msg =
-      `Olá! Vim pela ${temAtacado ? 'área do revendedor' : 'loja'} da Ao Cubo³ e quero fazer um pedido:\n\n` +
-      `${itensTexto()}\n\nTotal: ${totalTexto()}\n\n` +
-      `Aguardo instruções de pagamento e envio.`
+ finalizar.onclick = async () => {
+  const itens = getCarrinho()
+  const msg =
+    `Olá! Vim pela ${temAtacado ? 'área do revendedor' : 'loja'} da Ao Cubo³ e quero fazer um pedido:\n\n` +
+    `${itensTexto()}\n\nTotal: ${totalTexto()}\n\n` +
+    `Aguardo instruções de pagamento e envio.`
 
-    if (!temAtacado) {
-      window.open(`https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent(msg)}`, '_blank')
-      return
-    }
-
-    if (carrinhoMisto) return
-    const janela = window.open('about:blank', '_blank')
-    if (janela) janela.opener = null
-    finalizar.disabled = true
-    const textoOriginal = finalizar.textContent
-    finalizar.textContent = 'Registrando pedido…'
-
-    try {
-      const { data: { user }, error: erroUser } = await supabase.auth.getUser()
-      if (erroUser || !user) throw new Error('Sua sessão de revendedor não está ativa. Entre novamente.')
-
-      const { data: rev, error: erroRev } = await supabase.rpc('revendedor_atual').maybeSingle()
-      if (erroRev || !rev) throw new Error('Não foi possível validar seu cadastro de revendedor. Entre novamente.')
-
-      const { data: pedido, error } = await supabase.from('pedidos_revendedores').insert({
-        usuario_id: user.id,
-        revendedor_id: rev.id,
-        revendedor_nome: rev.nome,
-        itens: itens.map((i) => ({
-          produto_id: String(i.id).replace(/:rev$/, ''),
-          nome: i.nome,
-          qtd: i.qtd,
-          preco_unitario: i.preco,
-          subtotal: i.preco == null ? null : Number(i.preco) * i.qtd,
-        })),
-        total: itens.some((i) => i.preco == null)
-          ? null
-          : itens.reduce((s, i) => s + Number(i.preco) * i.qtd, 0),
-        status: 'recebido',
-      }).select('id').single()
-
-      if (error) throw error
-      const msgFinal = `${msg}\nNúmero da solicitação: ${pedido.id}`
-      const url = `https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent(msgFinal)}`
-      if (janela) janela.location.href = url
-      else window.location.href = url
-    } catch (err) {
-      console.error(err)
-      if (janela) janela.close()
-      alert(err.message || 'Não foi possível registrar o pedido.')
-      finalizar.disabled = false
-      finalizar.textContent = textoOriginal
-    }
+  if (!temAtacado) {
+    window.open(
+      `https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent(msg)}`,
+      '_blank',
+      'noopener,noreferrer'
+    )
+    return
   }
+
+  if (carrinhoMisto) return
+  const janela = window.open('', '_blank', 'noopener,noreferrer')
+  finalizar.disabled = true
+  const textoOriginal = finalizar.textContent
+  finalizar.textContent = 'Registrando pedido…'
+
+  try {
+    const { data: { user }, error: erroUser } = await supabase.auth.getUser()
+    if (erroUser || !user) throw new Error('Sua sessão de revendedor não está ativa. Entre novamente.')
+
+    const { data: rev, error: erroRev } = await supabase.rpc('revendedor_atual').maybeSingle()
+    if (erroRev || !rev) throw new Error('Não foi possível validar seu cadastro de revendedor. Entre novamente.')
+
+    const { data: pedido, error } = await supabase.from('pedidos_revendedores').insert({
+      usuario_id: user.id,
+      revendedor_id: rev.id,
+      revendedor_nome: rev.nome,
+      itens: itens.map((i) => ({
+        produto_id: String(i.id).replace(/:rev$/, ''),
+        codigo: codigoItem(i),
+        nome: i.nome,
+        qtd: Number(i.qtd),
+        preco_unitario: i.preco == null ? null : Number(i.preco),
+        subtotal: i.preco == null ? null : Number(i.preco) * Number(i.qtd),
+      })),
+      total: itens.some((i) => i.preco == null)
+        ? null
+        : itens.reduce((s, i) => s + Number(i.preco) * Number(i.qtd), 0),
+      status: 'recebido',
+    }).select('id').single()
+
+    if (error) throw error
+
+    limpar()
+    const msgFinal = `${msg}\nNúmero da solicitação: ${pedido.id}`
+    const url = `https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent(msgFinal)}`
+    if (janela) janela.location.href = url
+    else window.location.href = url
+  } catch (err) {
+    console.error(err)
+    if (janela && !janela.closed) janela.close()
+    alert(err.message || 'Não foi possível registrar o pedido.')
+    finalizar.disabled = false
+    finalizar.textContent = textoOriginal
+  }
+}
 }
