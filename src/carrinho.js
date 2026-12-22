@@ -5,6 +5,14 @@ let memoria = [] // fallback se o localStorage estiver bloqueado (aba anônima, 
 
 export const ehAtacado = (item) => String(item.id).endsWith(SUFIXO_REV)
 
+// Retorna o código comercial do item, com fallback para o ID do modelo.
+// Itens de revenda usam o mesmo código do produto-base (sem o sufixo :rev).
+export function codigoItem(item) {
+  const codigo = item?.codigo ?? item?.sku
+  if (codigo != null && String(codigo).trim() !== '') return String(codigo)
+  return String(item?.id ?? '').replace(/:rev$/, '')
+}
+
 export function getCarrinho() {
   try {
     return JSON.parse(localStorage.getItem(KEY)) || []
