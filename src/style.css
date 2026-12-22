@@ -2489,3 +2489,17 @@ section[id] {
 @media (prefers-reduced-motion: reduce) {
   .admin-shell *, .admin-shell *::before, .admin-shell *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+
+/* Pedidos administrativos e ajustes de navegação em telas pequenas */
+.admin-order { display:grid; gap:9px; padding:14px 0; border-bottom:1px solid var(--admin-line); }
+.admin-order-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.admin-order-head strong { color:var(--admin-text); font-size:13px; }
+.admin-order p { margin:0; color:#a9b8c9; font-size:12px; line-height:1.5; }
+.admin-order select { width:min(100%,240px); min-height:38px; padding:7px 10px; border:1px solid var(--admin-line); border-radius:8px; background:#0b1420; color:#eef5fc; }
+@media (max-width:700px) {
+  .admin-order-head { align-items:flex-start; flex-direction:column; }
+  .admin-order select { width:100%; }
+  .admin-shell #lista .row, .admin-shell #rev-lista .row { display:flex; flex-wrap:wrap; gap:9px; }
+  .admin-shell #lista .row > strong { flex:1 1 100%; }
+}

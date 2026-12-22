@@ -73,7 +73,7 @@ async function enviarCapa(blob) {
 
 export function initPortal() {
   window.addEventListener('hashchange', () => {
-    if (ativo || location.hash.startsWith('#/')) location.reload()
+    if (location.hash.startsWith('#/')) location.reload()
   })
 
   const h = location.hash
@@ -460,6 +460,7 @@ function painel() {
           <a class="is-active" href="#admin-inicio"><span>⌂</span> Visão geral</a>
           <a href="#admin-cadastro"><span>＋</span> Novo modelo</a>
           <a href="#admin-catalogo"><span>▦</span> Catálogo 3D</a>
+          <a href="#admin-pedidos"><span>▤</span> Pedidos</a>
           <a href="#admin-revendedores"><span>♙</span> Revendedores</a>
         </nav>
         <div class="admin-sidebar-bottom">
@@ -551,6 +552,7 @@ function painel() {
                 <label class="check"><input type="checkbox" id="dest"> Projetos em destaque</label>
                 <label class="check"><input type="checkbox" id="vend"> Mais vendidos</label>
                 <label class="check"><input type="checkbox" id="disp" checked> Disponível na loja</label>
+                <label class="check"><input type="checkbox" id="somente-admin"> Exibir somente para administradores</label>
               </fieldset>
               <div class="admin-form-footer">
                 <p id="msg" class="form-msg neutro" role="status" aria-live="polite"></p>
@@ -565,6 +567,11 @@ function painel() {
               <label class="admin-search"><span>⌕</span><input id="admin-busca-modelo" type="search" placeholder="Buscar modelo..." aria-label="Buscar modelo"></label>
             </div>
             <div id="lista"></div>
+          </section>
+
+          <section class="painel-bloco admin-panel-card" id="admin-pedidos">
+            <div class="admin-section-heading"><div><span class="admin-kicker">COMERCIAL</span><h2>Pedidos de revendedores</h2><p>Acompanhe solicitações e atualize o andamento.</p></div></div>
+            <div id="admin-pedidos-lista" aria-live="polite"><p class="muted">Carregando pedidos…</p></div>
           </section>
 
           <section class="painel-bloco admin-panel-card" id="admin-revendedores">
@@ -641,6 +648,7 @@ function painel() {
         formato,
         capa_path: capaPath,
         publico: document.querySelector('#pub').checked,
+        somente_admin: document.querySelector('#somente-admin').checked,
         destaque: document.querySelector('#dest').checked,
         mais_vendido: document.querySelector('#vend').checked,
         disponivel: document.querySelector('#disp').checked,
@@ -666,11 +674,44 @@ function painel() {
   listar()
   atualizarResumoAdmin()
   initSecaoRevendedores()
+  carregarPedidosAdmin()
+}
+
+async function carregarPedidosAdmin() {
+  const lista = document.querySelector('#admin-pedidos-lista')
+  if (!lista) return
+  const { data, error } = await supabase
+    .from('pedidos_revendedores')
+    .select('id,usuario_id,revendedor_nome,itens,total,status,criado_em')
+    .order('criado_em', { ascending: false })
+    .limit(100)
+  lista.innerHTML = ''
+  if (error) {
+    const p = document.createElement('p'); p.className = 'muted'
+    p.textContent = `Não foi possível carregar os pedidos: ${error.message}`; lista.append(p); return
+  }
+  if (!data?.length) { lista.innerHTML = '<p class="muted">Nenhum pedido registrado.</p>'; return }
+  const estados = ['recebido', 'em_analise', 'aprovado', 'em_producao', 'enviado', 'concluido', 'cancelado']
+  const nomes = { recebido: 'Recebido', em_analise: 'Em análise', aprovado: 'Aprovado', em_producao: 'Em produção', enviado: 'Enviado', concluido: 'Concluído', cancelado: 'Cancelado' }
+  for (const pedido of data) {
+    const card = document.createElement('article'); card.className = 'admin-order'
+    const head = document.createElement('div'); head.className = 'admin-order-head'
+    const title = document.createElement('strong'); title.textContent = `#${String(pedido.id).slice(0,8).toUpperCase()} · ${pedido.revendedor_nome}`
+    const date = document.createElement('span'); date.className = 'muted'; date.textContent = new Date(pedido.criado_em).toLocaleString('pt-BR')
+    head.append(title, date)
+    const itens = document.createElement('p'); itens.textContent = (Array.isArray(pedido.itens) ? pedido.itens : []).map(i => `${i.nome} × ${i.qtd}`).join(' · ') || 'Itens não informados'
+    const total = document.createElement('strong'); total.textContent = pedido.total == null ? 'Total sob consulta' : Number(pedido.total).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+    const select = document.createElement('select'); select.setAttribute('aria-label', 'Status do pedido')
+    for (const st of estados) { const opt = document.createElement('option'); opt.value=st; opt.textContent=nomes[st]; select.append(opt) }
+    select.value = estados.includes(pedido.status) ? pedido.status : 'recebido'
+    select.onchange = async () => { select.disabled=true; const {error} = await supabase.from('pedidos_revendedores').update({status:select.value}).eq('id',pedido.id); select.disabled=false; if(error){alert('Não foi possível atualizar: '+error.message); select.value=pedido.status} else pedido.status=select.value }
+    card.append(head, itens, total, select); lista.append(card)
+  }
 }
 
 async function atualizarResumoAdmin() {
   const [modelos, revendedores] = await Promise.all([
-    supabase.from('modelos').select('id,publico,disponivel'),
+    supabase.from('modelos').select('id,publico,disponivel,somente_admin'),
     supabase.from('revendedores').select('id'),
   ])
   if (modelos.error) console.warn('Resumo de modelos indisponível:', modelos.error)
@@ -682,7 +723,7 @@ async function atualizarResumoAdmin() {
   }
   set('admin-total-modelos', modelos.error ? '—' : itens.length)
   set('admin-total-loja', modelos.error ? '—' : itens.filter((m) => m.disponivel).length)
-  set('admin-total-publicos', modelos.error ? '—' : itens.filter((m) => m.publico).length)
+  set('admin-total-publicos', modelos.error ? '—' : itens.filter((m) => m.publico && !m.somente_admin).length)
   set('admin-total-revendedores', revendedores.error ? '—' : (revendedores.data || []).length)
 }
 
@@ -798,6 +839,7 @@ async function listar() {
       marcador('destaque', 'Destaque'),
       marcador('mais_vendido', 'Mais vendido'),
       marcador('disponivel', 'Loja'),
+      marcador('somente_admin', 'Somente Admin'),
       precos,
       gerar,
       botao('Abrir', () => window.open(link, '_blank'), `Abrir página de ${m.nome}`),
