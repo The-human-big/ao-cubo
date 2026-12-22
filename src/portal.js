@@ -1,22 +1,39 @@
-import { supabase } from './supabase.js'
+import { supabase, BUCKET, urlPublica } from './supabase.js'
 import { createViewer } from './viewer.js'
 import { CONTATO } from './config.js'
+import { paginaLoja } from './loja.js'
+import { paginaCarrinho } from './carrinho-pagina.js'
+import { adicionar, ligarContador, fmtBRL } from './carrinho.js'
+import { paginaRevendedor, paginaRevendedorCadastro, paginaRedefinirSenha } from './revendedor.js'
+import { htmlSecaoRevendedores, initSecaoRevendedores } from './revendedor-admin.js'
+import { topoPortal } from './topo.js'
+import { htmlOrb, htmlCarregando } from './orb.js'
+import {
+  htmlCampo, ligarMostrarSenha, aplicarErros, aplicarErroCampo,
+  focarPrimeiroInvalido, validarNoBlur, bloquearBotao,
+} from './form.js'
+import { validarLogin, mapearErroAuth, esc } from './util.js'
 
-const BUCKET = 'modelos-3d'
 const FORMATOS = ['stl', 'obj', '3mf', 'glb']
 const WHATSAPP = CONTATO.whatsapp
-const CACHE = '31536000' // 1 ano: arquivos com nome único nunca mudam
-const LOGO = '/logo.png'
-const logoHtml = `<a href="/" class="logo-link"><img class="logo-img" src="${LOGO}" alt="Ao Cubo³"></a>`
+const CACHE = '31536000'
+const LOGO = '/logo-horizontal.png'
+const LOGO_MARCA = '/logo-simbolo.png'
+const logoHtml = `<a href="/" class="logo-link" aria-label="Ao Cubo³ — ir para o início"><img class="logo-img" src="${LOGO}" alt="" width="980" height="229"></a>`
 
 const app = () => document.querySelector('#app')
 const linkDe = (id) => `${location.origin}${location.pathname}#/modelo/${id}`
-const urlPublica = (path) => supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl
 let ativo = false
 
-/* ---------- Auxiliares de imagem ---------- */
+// "12,50" ou "12.5" → número; "" → null; inválido → NaN
+function paraNumero(v) {
+  const s = String(v ?? '').trim().replace(',', '.')
+  if (s === '') return null
+  const n = Number(s)
+  return Number.isFinite(n) && n >= 0 ? n : NaN
+}
 
-// Converte qualquer imagem (JPG, PNG...) em WebP reduzido
+/* ---------- Auxiliares de imagem ---------- */
 async function paraWebp(arquivo, larguraMax = 800, qualidade = 0.8) {
   const bmp = await createImageBitmap(arquivo)
   const esc = Math.min(1, larguraMax / bmp.width)
@@ -24,10 +41,10 @@ async function paraWebp(arquivo, larguraMax = 800, qualidade = 0.8) {
   c.width = Math.round(bmp.width * esc)
   c.height = Math.round(bmp.height * esc)
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
+  bmp.close?.()
   return new Promise((ok) => c.toBlob(ok, 'image/webp', qualidade))
 }
 
-// Renderiza o modelo escondido e tira uma foto dele
 async function capaDoModelo(url, formato) {
   const box = document.createElement('div')
   box.style.cssText = 'position:fixed;left:-9999px;top:0;width:800px;height:600px'
@@ -58,24 +75,33 @@ export function initPortal() {
   window.addEventListener('hashchange', () => {
     if (ativo || location.hash.startsWith('#/')) location.reload()
   })
+
   const h = location.hash
-  if (h.startsWith('#/modelo/')) {
-    ativo = true
-    paginaPublica(h.split('/')[2])
-    return true
+  let rota = null
+
+  if (h.startsWith('#/modelo/')) rota = () => paginaPublica(h.split('/')[2])
+  else if (h === '#/loja') rota = paginaLoja
+  else if (h === '#/carrinho') rota = paginaCarrinho
+  else if (h === '#/admin') rota = paginaAdmin
+  else if (h.startsWith('#/revendedor/cadastro')) {
+    const token = new URLSearchParams(h.split('?')[1] || '').get('token')
+    rota = () => paginaRevendedorCadastro(token)
+  } else if (h === '#/revendedor') rota = paginaRevendedor
+  else if (h === '#/revendedor/redefinir' || (h.includes('access_token=') && h.includes('type=recovery'))) {
+    // Link de recuperação de senha: o supabase-js consome os tokens do hash
+    rota = paginaRedefinirSenha
   }
-  if (h === '#/admin') {
-    ativo = true
-    paginaAdmin()
-    return true
-  }
-  return false
+
+  if (!rota) return false
+  ativo = true
+  rota()
+  return true
 }
 
 /* ---------- Galeria da página inicial ---------- */
 export async function carregarGaleria(box, coluna = 'publico', textoVazio = 'Em breve, novos modelos por aqui.') {
   box.className = 'carrossel'
-  box.innerHTML = '<p class="muted">Carregando modelos…</p>'
+  box.innerHTML = htmlCarregando('Carregando modelos…', { tamanho: 96 })
   const { data, error } = await supabase
     .from('modelos')
     .select('id,nome,capa_path')
@@ -137,8 +163,12 @@ export async function carregarGaleria(box, coluna = 'publico', textoVazio = 'Em 
   box.append(prev, track, next)
 
   const passo = () => track.clientWidth * 0.8
-  prev.onclick = () => track.scrollBy({ left: -passo(), behavior: 'smooth' })
-  next.onclick = () => track.scrollBy({ left: passo(), behavior: 'smooth' })
+  const rolar = (direcao) => track.scrollBy({
+    left: direcao * passo(),
+    behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  })
+  prev.onclick = () => rolar(-1)
+  next.onclick = () => rolar(1)
 
   const atualizar = () => {
     prev.hidden = track.scrollLeft < 8
@@ -148,47 +178,55 @@ export async function carregarGaleria(box, coluna = 'publico', textoVazio = 'Em 
   window.addEventListener('resize', atualizar)
   requestAnimationFrame(atualizar)
 }
+
 /* ---------- Página do cliente ---------- */
 
 async function paginaPublica(id) {
+  document.title = 'Visualizador 3D · Ao Cubo³'
   app().innerHTML = `
-    <main class="portal">
-      <header class="portal-top">${logoHtml}<span>VISUALIZADOR 3D</span></header>
+    <main class="portal" id="conteudo" tabindex="-1">
+      ${topoPortal('<span class="portal-tag">VISUALIZADOR 3D</span>')}
 
       <section class="p-head">
         <span class="eyebrow">MODELO 3D</span>
         <h1 id="p-nome">Carregando…</h1>
         <p id="p-desc" class="muted"></p>
+        <div id="p-loja" class="p-loja" hidden>
+          <strong id="p-preco" class="produto-preco"></strong>
+          <button id="add-cart" class="btn">Adicionar ao carrinho</button>
+        </div>
       </section>
 
       <div class="viewer-wrap" id="wrap">
         <div id="viewer-3d"></div>
-        <img class="viewer-logo" src="${LOGO}" alt="">
 
-        <div class="loading" id="loading">
-          <div class="bar"><span id="bar"></span></div>
+        <img class="viewer-logo" src="${LOGO_MARCA}" alt="" width="344" height="344">
+
+        <div class="loading" id="loading" role="status" aria-live="polite" aria-busy="true">
+          ${htmlOrb(220)}
+          <div class="bar" aria-hidden="true"><span id="bar"></span></div>
           <small id="load-txt">Carregando modelo…</small>
         </div>
 
         <div class="hint">Arraste para girar · role para aproximar</div>
 
-        <div class="swatches" id="swatches">
-          <button data-cor="0x4da3ff" style="background:#4da3ff" title="Azul"></button>
-          <button data-cor="0xe8eef5" style="background:#e8eef5" title="Branco"></button>
-          <button data-cor="0xff7a3d" style="background:#ff7a3d" title="Laranja"></button>
-          <button data-cor="0x3ddc84" style="background:#3ddc84" title="Verde"></button>
-          <button data-cor="0x888f99" style="background:#888f99" title="Cinza"></button>
+        <div class="swatches" id="swatches" role="group" aria-label="Cor do modelo">
+          <button type="button" data-cor="0x4da3ff" style="--cor:#4da3ff" title="Azul" aria-label="Azul"></button>
+          <button type="button" data-cor="0xe8eef5" style="--cor:#e8eef5" title="Branco" aria-label="Branco"></button>
+          <button type="button" data-cor="0xff7a3d" style="--cor:#ff7a3d" title="Laranja" aria-label="Laranja"></button>
+          <button type="button" data-cor="0x3ddc84" style="--cor:#3ddc84" title="Verde" aria-label="Verde"></button>
+          <button type="button" data-cor="0x888f99" style="--cor:#888f99" title="Cinza" aria-label="Cinza"></button>
         </div>
 
-        <div class="viewer-tools">
-          <button class="tool" data-act="iso">Reiniciar</button>
-          <button class="tool" data-act="front">Frente</button>
-          <button class="tool" data-act="side">Lado</button>
-          <button class="tool" data-act="top">Topo</button>
-          <button class="tool" data-act="girar">Girar</button>
-          <button class="tool on" data-act="grade">Grade</button>
-          <button class="tool" data-act="wire">Malha</button>
-          <button class="tool" data-act="full">Tela cheia</button>
+        <div class="viewer-tools" role="toolbar" aria-label="Controles do visualizador">
+          <button type="button" class="tool" data-act="iso">Reiniciar</button>
+          <button type="button" class="tool" data-act="front">Frente</button>
+          <button type="button" class="tool" data-act="side">Lado</button>
+          <button type="button" class="tool" data-act="top">Topo</button>
+          <button type="button" class="tool" data-act="girar" aria-pressed="false">Girar</button>
+          <button type="button" class="tool on" data-act="grade" aria-pressed="true">Grade</button>
+          <button type="button" class="tool" data-act="wire" aria-pressed="false">Malha</button>
+          <button type="button" class="tool" data-act="full">Tela cheia</button>
         </div>
       </div>
 
@@ -197,6 +235,8 @@ async function paginaPublica(id) {
       <a class="btn zap" id="zap" target="_blank" rel="noopener">Falar com a Ao Cubo³ sobre este modelo</a>
       <footer class="portal-foot">${logoHtml}<span>Impressão 3D e Sistemas Digitais</span></footer>
     </main>`
+
+  ligarContador()
 
   const nome = document.querySelector('#p-nome')
   const { data, error } = await supabase.rpc('modelo_por_id', { p_id: id }).maybeSingle()
@@ -213,6 +253,22 @@ async function paginaPublica(id) {
     `https://wa.me/${WHATSAPP}?text=` +
     encodeURIComponent(`Olá! Vi o modelo "${data.nome}" e gostaria de conversar sobre ele: ${location.href}`)
 
+  if (data.disponivel !== false) {
+    document.querySelector('#p-loja').hidden = false
+    document.querySelector('#p-preco').textContent = fmtBRL(data.preco)
+    const btn = document.querySelector('#add-cart')
+    btn.onclick = () => {
+      adicionar({
+        id: data.id,
+        nome: data.nome,
+        preco: data.preco ?? null,
+        capa: urlPublica(data.capa_path),
+      })
+      btn.textContent = '✓ Adicionado ao carrinho'
+      setTimeout(() => (btn.textContent = 'Adicionar ao carrinho'), 1800)
+    }
+  }
+
   const wrap = document.querySelector('#wrap')
   const viewer = createViewer(document.querySelector('#viewer-3d'))
 
@@ -220,10 +276,19 @@ async function paginaPublica(id) {
     b.onclick = () => {
       const a = b.dataset.act
       if (['iso', 'front', 'side', 'top'].includes(a)) viewer.setView(a)
-      else if (a === 'girar') b.classList.toggle('on', viewer.toggleAutoRotate())
-      else if (a === 'grade') b.classList.toggle('on', viewer.toggleGrid())
-      else if (a === 'wire') b.classList.toggle('on', viewer.toggleWireframe())
-      else if (a === 'full') {
+      else if (a === 'girar') {
+        const on = viewer.toggleAutoRotate()
+        b.classList.toggle('on', on)
+        b.setAttribute('aria-pressed', String(on))
+      } else if (a === 'grade') {
+        const on = viewer.toggleGrid()
+        b.classList.toggle('on', on)
+        b.setAttribute('aria-pressed', String(on))
+      } else if (a === 'wire') {
+        const on = viewer.toggleWireframe()
+        b.classList.toggle('on', on)
+        b.setAttribute('aria-pressed', String(on))
+      } else if (a === 'full') {
         document.fullscreenElement ? document.exitFullscreen() : wrap.requestFullscreen?.()
       }
     }
@@ -252,59 +317,258 @@ async function paginaPublica(id) {
     if (['3mf', 'glb'].includes(data.formato)) document.querySelector('#swatches').remove()
   } catch (e) {
     console.error(e)
+    bar.parentElement.remove()
+    loading.querySelector('.orb')?.remove()
+    loading.setAttribute('aria-busy', 'false')
     document.querySelector('#load-txt').textContent = 'Não foi possível carregar o modelo.'
   }
 }
 
 /* ---------- Admin ---------- */
 
-async function paginaAdmin() {
-  const { data } = await supabase.auth.getSession()
-  data.session ? painel() : login()
+// `error` significa que não deu para verificar (RPC ausente, offline etc.)
+async function verificarRevendedor() {
+  try {
+    const { data, error } = await supabase.rpc('revendedor_atual').maybeSingle()
+    return { rev: data ?? null, error: error ?? null }
+  } catch (error) {
+    return { rev: null, error }
+  }
 }
 
-function login() {
+function mostrarCarregando(texto) {
   app().innerHTML = `
-    <main class="portal narrow">
-      <h1>Área administrativa</h1>
-      <form id="f-login" class="form">
-        <input type="email" id="email" placeholder="E-mail" required>
-        <input type="password" id="senha" placeholder="Senha" required>
-        <button class="btn">Entrar</button>
-        <p id="msg" class="muted"></p>
-      </form>
+    <main class="portal narrow" id="conteudo" tabindex="-1">
+      ${htmlCarregando(texto, { tamanho: 180, classe: 'orb-loader-pagina' })}
     </main>`
-  document.querySelector('#f-login').onsubmit = async (e) => {
+}
+
+async function paginaAdmin() {
+  document.title = 'Área administrativa · Ao Cubo³'
+  mostrarCarregando('Verificando seu acesso…')
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) return login()
+  const { rev, error } = await verificarRevendedor()
+  if (error) return acessoIndisponivel(error)
+  if (rev) return semPermissao()
+  painel()
+}
+
+function estadoAdmin({ titulo, texto, botoes }) {
+  app().innerHTML = `
+    <main class="portal narrow" id="conteudo" tabindex="-1">
+      <section class="auth-card auth-estado">
+        <h1>${esc(titulo)}</h1>
+        <p class="muted">${esc(texto)}</p>
+        <div class="auth-estado-acoes">${botoes}</div>
+      </section>
+    </main>`
+}
+
+function acessoIndisponivel(erro) {
+  if (erro) console.error(erro)
+  estadoAdmin({
+    titulo: 'Não foi possível verificar seu acesso',
+    texto: 'Tente novamente em instantes. Se o problema continuar, fale com o responsável pelo sistema.',
+    botoes: '<button id="tentar" class="btn">Tentar novamente</button><button id="sair" class="btn btn-ghost">Sair</button>',
+  })
+  document.querySelector('#tentar').onclick = paginaAdmin
+  document.querySelector('#sair').onclick = async () => {
+    await supabase.auth.signOut()
+    login()
+  }
+}
+
+function semPermissao() {
+  estadoAdmin({
+    titulo: 'Sem permissão',
+    texto: 'Esta conta não tem acesso à área administrativa.',
+    botoes: '<button id="sair" class="btn btn-ghost">Sair</button>',
+  })
+  document.querySelector('#sair').onclick = async () => {
+    await supabase.auth.signOut()
+    login()
+  }
+}
+
+function login(mensagem = '') {
+  document.title = 'Área administrativa · Ao Cubo³'
+  app().innerHTML = `
+    <main class="portal narrow" id="conteudo" tabindex="-1">
+      <section class="auth-card">
+        <span class="eyebrow">ADMINISTRAÇÃO</span>
+        <h1>Área administrativa</h1>
+        <form id="f-login" class="form" novalidate>
+          ${htmlCampo({ id: 'email', label: 'E-mail', type: 'email', autocomplete: 'username', inputmode: 'email', placeholder: 'seu@email.com' })}
+          ${htmlCampo({ id: 'senha', label: 'Senha', senha: true, autocomplete: 'current-password', placeholder: 'Sua senha' })}
+          <button type="submit" class="btn">Entrar</button>
+          <p id="msg" class="form-msg" role="status" aria-live="polite">${esc(mensagem)}</p>
+        </form>
+      </section>
+    </main>`
+
+  const form = document.querySelector('#f-login')
+  const btn = form.querySelector('button[type="submit"]')
+  ligarMostrarSenha(form)
+  validarNoBlur(form.querySelector('#email'), (v) => validarLogin({ email: v, senha: 'x' }).erros.email)
+
+  form.onsubmit = async (e) => {
     e.preventDefault()
+    if (btn.disabled) return
+    const email = form.querySelector('#email').value
+    const senha = form.querySelector('#senha').value
+    const { erros } = validarLogin({ email, senha })
+    aplicarErros(form, erros)
+    if (Object.keys(erros).length) return focarPrimeiroInvalido(form, erros)
+
+    const msg = form.querySelector('#msg')
+    msg.textContent = ''
+    bloquearBotao(btn, true, 'Entrando…')
     const { error } = await supabase.auth.signInWithPassword({
-      email: document.querySelector('#email').value,
-      password: document.querySelector('#senha').value,
+      email: email.trim().toLowerCase(),
+      password: senha,
     })
-    if (error) document.querySelector('#msg').textContent = 'E-mail ou senha incorretos.'
-    else painel()
+    bloquearBotao(btn, false)
+    if (error) {
+      msg.textContent = mapearErroAuth(error)
+      form.querySelector('#senha').focus()
+      return
+    }
+    paginaAdmin()
   }
 }
 
 function painel() {
+  document.title = 'Studio Admin · Ao Cubo³'
   app().innerHTML = `
-    <main class="portal">
-      <header class="portal-top"><strong>Admin · Ao Cubo³</strong><button id="sair" class="btn small">Sair</button></header>
-      <h2>Novo modelo</h2>
-      <form id="f-up" class="form">
-        <input id="nome" placeholder="Nome da peça" required>
-        <textarea id="desc" placeholder="Descrição (opcional)"></textarea>
-        <label class="muted">Arquivo 3D (STL, OBJ, 3MF ou GLB)</label>
-        <input type="file" id="arq" accept=".stl,.obj,.3mf,.glb" required>
-        <label class="muted">Imagem de capa (opcional). Se ficar vazia, gero a capa a partir do 3D.</label>
-        <input type="file" id="capa" accept="image/*">
-        <label class="check"><input type="checkbox" id="pub"> Mostrar em "Visualizar modelos"</label>
-        <label class="check"><input type="checkbox" id="dest"> Projetos em destaque</label>
-        <label class="check"><input type="checkbox" id="vend"> Mais vendidos</label>
-        <button class="btn">Enviar e gerar link</button>
-        <p id="msg" class="muted"></p>
-      </form>
-      <h2>Modelos enviados</h2>
-      <div id="lista"></div>
+    <main class="admin-shell" id="conteudo" tabindex="-1">
+      <aside class="admin-sidebar" aria-label="Navegação administrativa">
+        <a class="admin-brand" href="/" aria-label="Ao Cubo³ — início">
+          <span class="admin-brand-mark">³</span>
+          <span><strong>AO CUBO</strong><small>STUDIO ADMIN</small></span>
+        </a>
+        <div class="admin-side-label">ESPAÇO DE TRABALHO</div>
+        <nav class="admin-nav">
+          <a class="is-active" href="#admin-inicio"><span>⌂</span> Visão geral</a>
+          <a href="#admin-cadastro"><span>＋</span> Novo modelo</a>
+          <a href="#admin-catalogo"><span>▦</span> Catálogo 3D</a>
+          <a href="#admin-revendedores"><span>♙</span> Revendedores</a>
+        </nav>
+        <div class="admin-sidebar-bottom">
+          <div class="admin-status"><i></i><span>Sistema conectado</span></div>
+          <button id="sair" class="admin-logout" type="button"><span>↗</span> Sair da conta</button>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <header class="admin-topbar">
+          <div class="admin-breadcrumb"><span>Ao Cubo³</span><b>/</b><strong>Administração</strong></div>
+          <div class="admin-top-actions">
+            <span class="admin-top-pill"><i></i> Ambiente administrativo</span>
+            <div class="admin-avatar" aria-label="Administrador">AC</div>
+          </div>
+        </header>
+
+        <div class="admin-content">
+          <section class="admin-welcome" id="admin-inicio">
+            <div>
+              <span class="admin-kicker">CENTRAL DE CONTROLE</span>
+              <h1>Bem-vindo ao Studio.</h1>
+              <p>Gerencie seus modelos 3D, catálogo e parceiros em um só lugar.</p>
+            </div>
+            <a class="admin-primary-link" href="#admin-cadastro"><span>＋</span> Cadastrar modelo</a>
+          </section>
+
+          <section class="admin-stats" aria-label="Resumo do catálogo">
+            <article class="admin-stat-card">
+              <div class="admin-stat-top"><span>Modelos cadastrados</span><span class="admin-stat-icon">▦</span></div>
+              <strong id="admin-total-modelos">—</strong>
+              <small>Peças no seu acervo digital</small>
+            </article>
+            <article class="admin-stat-card">
+              <div class="admin-stat-top"><span>Na loja</span><span class="admin-stat-icon">◈</span></div>
+              <strong id="admin-total-loja">—</strong>
+              <small>Modelos disponíveis para clientes</small>
+            </article>
+            <article class="admin-stat-card">
+              <div class="admin-stat-top"><span>Na galeria</span><span class="admin-stat-icon">◎</span></div>
+              <strong id="admin-total-publicos">—</strong>
+              <small>Modelos visíveis no portal</small>
+            </article>
+            <article class="admin-stat-card">
+              <div class="admin-stat-top"><span>Revendedores</span><span class="admin-stat-icon">♙</span></div>
+              <strong id="admin-total-revendedores">—</strong>
+              <small>Parceiros cadastrados</small>
+            </article>
+          </section>
+
+          <section class="painel-bloco admin-panel-card" id="admin-cadastro">
+            <div class="admin-section-heading">
+              <div><span class="admin-kicker">CATÁLOGO</span><h2>Novo modelo</h2><p>Adicione uma peça ao seu acervo e configure onde ela será exibida.</p></div>
+              <span class="admin-section-symbol">＋</span>
+            </div>
+            <form id="f-up" class="form">
+              <div class="form-grid">
+                <div class="campo" data-campo="nome">
+                  <label for="nome">Nome da peça</label>
+                  <input id="nome" name="nome" placeholder="Ex.: Vaso geométrico" required>
+                </div>
+                <div class="campo" data-campo="preco">
+                  <label for="preco">Preço em R$ (opcional)</label>
+                  <input id="preco" name="preco" type="number" step="0.01" min="0" placeholder="Vazio = Sob consulta" inputmode="decimal">
+                </div>
+                <div class="campo" data-campo="preco-rev">
+                  <label for="preco-rev">Preço de revenda em R$ (opcional)</label>
+                  <input id="preco-rev" name="preco-rev" type="number" step="0.01" min="0" placeholder="Vazio = usar desconto do revendedor" inputmode="decimal">
+                </div>
+              </div>
+              <div class="campo" data-campo="desc">
+                <label for="desc">Descrição (opcional)</label>
+                <textarea id="desc" name="desc" rows="3" placeholder="Conte um pouco sobre a peça"></textarea>
+              </div>
+              <div class="form-grid">
+                <div class="campo admin-file-field" data-campo="arq">
+                  <label for="arq">Arquivo 3D <span>STL · OBJ · 3MF · GLB</span></label>
+                  <input type="file" id="arq" name="arq" accept=".stl,.obj,.3mf,.glb" required>
+                </div>
+                <div class="campo admin-file-field" data-campo="capa">
+                  <label for="capa">Imagem de capa <span>OPCIONAL</span></label>
+                  <input type="file" id="capa" name="capa" accept="image/*">
+                  <small class="campo-dica">Se ficar vazia, geramos a capa a partir do modelo 3D.</small>
+                </div>
+              </div>
+              <fieldset class="checks admin-checks">
+                <legend>Exibição e disponibilidade</legend>
+                <label class="check"><input type="checkbox" id="pub"> Mostrar em "Visualizar modelos"</label>
+                <label class="check"><input type="checkbox" id="dest"> Projetos em destaque</label>
+                <label class="check"><input type="checkbox" id="vend"> Mais vendidos</label>
+                <label class="check"><input type="checkbox" id="disp" checked> Disponível na loja</label>
+              </fieldset>
+              <div class="admin-form-footer">
+                <p id="msg" class="form-msg neutro" role="status" aria-live="polite"></p>
+                <button type="submit" class="btn admin-submit">Enviar e gerar link <span>→</span></button>
+              </div>
+            </form>
+          </section>
+
+          <section class="painel-bloco admin-panel-card" id="admin-catalogo">
+            <div class="admin-section-heading admin-catalog-heading">
+              <div><span class="admin-kicker">ACERVO DIGITAL</span><h2>Modelos enviados</h2><p>Visualize e gerencie os modelos cadastrados.</p></div>
+              <label class="admin-search"><span>⌕</span><input id="admin-busca-modelo" type="search" placeholder="Buscar modelo..." aria-label="Buscar modelo"></label>
+            </div>
+            <div id="lista"></div>
+          </section>
+
+          <section class="painel-bloco admin-panel-card" id="admin-revendedores">
+            <div class="admin-section-heading">
+              <div><span class="admin-kicker">REDE DE PARCEIROS</span><h2>Revendedores</h2><p>Gerencie acessos, convites e condições comerciais.</p></div>
+              <span class="admin-section-symbol">♙</span>
+            </div>
+            ${htmlSecaoRevendedores()}
+          </section>
+          <footer class="admin-footer"><span>AO CUBO³</span><span>Impressões 3D · Studio Admin</span></footer>
+        </div>
+      </div>
     </main>`
 
   document.querySelector('#sair').onclick = async () => {
@@ -312,15 +576,39 @@ function painel() {
     login()
   }
 
+  document.querySelectorAll('.admin-nav a').forEach((link) => {
+    link.addEventListener('click', () => {
+      document.querySelectorAll('.admin-nav a').forEach((item) => item.classList.remove('is-active'))
+      link.classList.add('is-active')
+    })
+  })
+
+  document.querySelector('#admin-busca-modelo').addEventListener('input', (e) => {
+    const termo = e.target.value.trim().toLocaleLowerCase('pt-BR')
+    document.querySelectorAll('#lista .row').forEach((row) => {
+      row.hidden = !row.textContent.toLocaleLowerCase('pt-BR').includes(termo)
+    })
+  })
+
   document.querySelector('#f-up').onsubmit = async (e) => {
     e.preventDefault()
     const form = e.target
+    const btn = form.querySelector('button[type="submit"]')
     const msg = document.querySelector('#msg')
     const file = document.querySelector('#arq').files[0]
     const capaFile = document.querySelector('#capa').files[0]
+    if (!file) { msg.textContent = 'Escolha um arquivo 3D.'; return }
     const formato = file.name.split('.').pop().toLowerCase()
     if (!FORMATOS.includes(formato)) { msg.textContent = 'Formato não suportado.'; return }
 
+    const preco = paraNumero(document.querySelector('#preco').value)
+    const precoRevenda = paraNumero(document.querySelector('#preco-rev').value)
+    if (Number.isNaN(preco) || Number.isNaN(precoRevenda)) {
+      msg.textContent = 'Preço inválido.'
+      return
+    }
+
+    btn.disabled = true
     let path, capaPath
     try {
       msg.textContent = 'Enviando modelo…'
@@ -329,13 +617,17 @@ function painel() {
       if (up.error) throw up.error
 
       msg.textContent = 'Gerando capa em WebP…'
-      const blob = capaFile
-        ? await paraWebp(capaFile)
-        : await capaDoModelo(URL.createObjectURL(file), formato)
+      let blob
+      if (capaFile) {
+        blob = await paraWebp(capaFile)
+      } else {
+        const objUrl = URL.createObjectURL(file)
+        try { blob = await capaDoModelo(objUrl, formato) } finally { URL.revokeObjectURL(objUrl) }
+      }
       capaPath = await enviarCapa(blob)
 
       const ins = await supabase.from('modelos').insert({
-        nome: document.querySelector('#nome').value,
+        nome: document.querySelector('#nome').value.trim(),
         descricao: document.querySelector('#desc').value,
         arquivo_path: path,
         formato,
@@ -343,28 +635,61 @@ function painel() {
         publico: document.querySelector('#pub').checked,
         destaque: document.querySelector('#dest').checked,
         mais_vendido: document.querySelector('#vend').checked,
+        disponivel: document.querySelector('#disp').checked,
+        preco,
+        preco_revenda: precoRevenda,
       })
       if (ins.error) throw ins.error
+
+      msg.textContent = 'Modelo enviado!'
+      form.reset()
+      listar()
+      atualizarResumoAdmin()
     } catch (err) {
       console.error(err)
       const lixo = [path, capaPath].filter(Boolean)
       if (lixo.length) await supabase.storage.from(BUCKET).remove(lixo)
       msg.textContent = 'Erro: ' + (err.message || err)
-      return
+    } finally {
+      btn.disabled = false
     }
-    msg.textContent = 'Modelo enviado!'
-    form.reset()
-    listar()
   }
+
   listar()
+  atualizarResumoAdmin()
+  initSecaoRevendedores()
+}
+
+async function atualizarResumoAdmin() {
+  const [modelos, revendedores] = await Promise.all([
+    supabase.from('modelos').select('id,publico,disponivel'),
+    supabase.from('revendedores').select('id'),
+  ])
+  if (modelos.error) console.warn('Resumo de modelos indisponível:', modelos.error)
+  if (revendedores.error) console.warn('Resumo de revendedores indisponível:', revendedores.error)
+  const itens = modelos.data || []
+  const set = (id, valor) => {
+    const el = document.getElementById(id)
+    if (el) el.textContent = String(valor)
+  }
+  set('admin-total-modelos', modelos.error ? '—' : itens.length)
+  set('admin-total-loja', modelos.error ? '—' : itens.filter((m) => m.disponivel).length)
+  set('admin-total-publicos', modelos.error ? '—' : itens.filter((m) => m.publico).length)
+  set('admin-total-revendedores', revendedores.error ? '—' : (revendedores.data || []).length)
 }
 
 async function listar() {
   const lista = document.querySelector('#lista')
+  if (!lista) return
+  lista.setAttribute('aria-busy', 'true')
+  lista.innerHTML = htmlCarregando('Carregando modelos…', { tamanho: 88, classe: 'orb-loader-lista' })
+
   const { data, error } = await supabase
     .from('modelos')
     .select('*')
     .order('criado_em', { ascending: false })
+
+  lista.setAttribute('aria-busy', 'false')
 
   if (error) {
     console.error(error)
@@ -382,10 +707,11 @@ async function listar() {
     return
   }
 
-  const botao = (txt, fn) => {
+  const botao = (txt, fn, aria = '') => {
     const b = document.createElement('button')
     b.className = 'btn small'
     b.textContent = txt
+    if (aria) b.setAttribute('aria-label', aria)
     b.onclick = fn
     return b
   }
@@ -408,7 +734,9 @@ async function listar() {
     }
 
     const t = document.createElement('strong')
-    t.textContent = `${m.nome} (${m.formato.toUpperCase()})`
+    const precoTxt = m.preco != null ? fmtBRL(m.preco) : 'Sob consulta'
+    const revTxt = m.preco_revenda != null ? ` · revenda ${fmtBRL(m.preco_revenda)}` : ''
+    t.textContent = `${m.nome} (${m.formato.toUpperCase()}) · ${precoTxt}${revTxt}`
 
     const marcador = (coluna, texto) => {
       const l = document.createElement('label')
@@ -416,6 +744,7 @@ async function listar() {
       const c = document.createElement('input')
       c.type = 'checkbox'
       c.checked = !!m[coluna]
+      c.setAttribute('aria-label', `${texto} — ${m.nome}`)
       c.onchange = async () => {
         const { error } = await supabase.from('modelos').update({ [coluna]: c.checked }).eq('id', m.id)
         if (error) { alert('Erro: ' + error.message); c.checked = !c.checked }
@@ -439,7 +768,20 @@ async function listar() {
         gerar.disabled = false
         gerar.textContent = 'Gerar capa'
       }
-    })
+    }, m.capa_path ? `Refazer capa de ${m.nome}` : `Gerar capa de ${m.nome}`)
+
+    const precos = botao('Preços', async () => {
+      const p = prompt('Preço em R$ (vazio = Sob consulta):', m.preco ?? '')
+      if (p === null) return
+      const r = prompt('Preço de revenda em R$ (vazio = usar o desconto % do revendedor):', m.preco_revenda ?? '')
+      if (r === null) return
+      const preco = paraNumero(p)
+      const preco_revenda = paraNumero(r)
+      if (Number.isNaN(preco) || Number.isNaN(preco_revenda)) return alert('Valor inválido.')
+      const { error } = await supabase.from('modelos').update({ preco, preco_revenda }).eq('id', m.id)
+      if (error) return alert('Erro: ' + error.message)
+      listar()
+    }, `Editar preços de ${m.nome}`)
 
     row.append(
       thumb,
@@ -447,18 +789,25 @@ async function listar() {
       marcador('publico', 'Galeria'),
       marcador('destaque', 'Destaque'),
       marcador('mais_vendido', 'Mais vendido'),
+      marcador('disponivel', 'Loja'),
+      precos,
       gerar,
-      botao('Abrir', () => window.open(link, '_blank')),
-      botao('Copiar link', async () => { await navigator.clipboard.writeText(link); alert('Link copiado!') }),
-      botao('WhatsApp', () => window.open('https://wa.me/?text=' + encodeURIComponent('Veja o seu modelo 3D: ' + link))),
+      botao('Abrir', () => window.open(link, '_blank'), `Abrir página de ${m.nome}`),
+      botao('Copiar link', async () => { await navigator.clipboard.writeText(link); alert('Link copiado!') }, `Copiar link de ${m.nome}`),
+      botao('WhatsApp', () => window.open('https://wa.me/?text=' + encodeURIComponent('Veja o seu modelo 3D: ' + link)), `Enviar ${m.nome} pelo WhatsApp`),
       botao('Excluir', async () => {
         if (!confirm('Excluir este modelo?')) return
+        // Apaga primeiro o registro; só remove os arquivos se isso realmente funcionou
+        const { data: apagados, error } = await supabase
+          .from('modelos').delete().eq('id', m.id).select('id')
+        if (error) return alert('Erro: ' + error.message)
+        if (!apagados?.length) return alert('Não foi possível excluir (sem permissão?).')
         const arquivos = [m.arquivo_path, m.capa_path].filter(Boolean)
         await supabase.storage.from(BUCKET).remove(arquivos)
-        await supabase.from('modelos').delete().eq('id', m.id)
         listar()
-      })
+      }, `Excluir ${m.nome}`)
     )
     lista.append(row)
   }
+  atualizarResumoAdmin()
 }

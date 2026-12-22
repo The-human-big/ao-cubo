@@ -18,11 +18,23 @@ function lerArquivo(Loader, url, onProgress) {
   )
 }
 
+// Libera geometrias e materiais da GPU
+function liberar(obj) {
+  obj?.traverse((c) => {
+    if (!c.isMesh) return
+    c.geometry?.dispose()
+    const mats = Array.isArray(c.material) ? c.material : [c.material]
+    mats.forEach((m) => m?.dispose())
+  })
+}
+
 export function createViewer(container) {
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100000)
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+  // Sem preserveDrawingBuffer: o snapshot renderiza e copia no mesmo instante,
+  // então não precisa dele (e ele deixa o render mais pesado no celular).
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -52,7 +64,6 @@ export function createViewer(container) {
   let corPropria = false
   let wireframe = false
   let cor = 0x4da3ff
-  let casa = { pos: new THREE.Vector3(1, 0.8, 1), alvo: new THREE.Vector3() }
 
   function resize() {
     const w = container.clientWidth
@@ -62,13 +73,15 @@ export function createViewer(container) {
     camera.aspect = w / h
     camera.updateProjectionMatrix()
   }
-  new ResizeObserver(resize).observe(container)
+  const observador = new ResizeObserver(resize)
+  observador.observe(container)
   resize()
 
   let rodando = true
+  let frame = 0
   function animate() {
     if (!rodando) return
-    requestAnimationFrame(animate)
+    frame = requestAnimationFrame(animate)
     controls.update()
     renderer.render(scene, camera)
   }
@@ -81,13 +94,31 @@ export function createViewer(container) {
     grupo?.traverse((c) => c.isMesh && fn(c))
   }
 
+  function removerModelo() {
+    if (grupo) { scene.remove(grupo); liberar(grupo); grupo = null }
+    if (grade) {
+      scene.remove(grade)
+      grade.geometry.dispose()
+      grade.material.dispose()
+      grade = null
+    }
+    if (chao) {
+      scene.remove(chao)
+      chao.geometry.dispose()
+      chao.material.dispose()
+      chao = null
+    }
+  }
+
   async function loadModel(url, formato, onProgress) {
     const f = formato.toLowerCase()
     const Loader = LOADERS[f]
     if (!Loader) throw new Error('Formato não suportado: ' + formato)
 
-    let obj
     const dado = await lerArquivo(Loader, url, onProgress)
+    if (!rodando) throw new Error('Visualizador encerrado')
+
+    let obj
     if (f === 'stl') {
       dado.computeVertexNormals()
       obj = new THREE.Mesh(dado, material())
@@ -107,9 +138,7 @@ export function createViewer(container) {
     // STL, OBJ e 3MF usam Z para cima; o Three.js usa Y para cima
     if (['stl', 'obj', '3mf'].includes(f)) obj.rotation.x = -Math.PI / 2
 
-    if (grupo) scene.remove(grupo)
-    if (grade) scene.remove(grade)
-    if (chao) scene.remove(chao)
+    removerModelo()
 
     grupo = new THREE.Group()
     grupo.add(obj)
@@ -176,11 +205,13 @@ export function createViewer(container) {
     controls.autoRotate = !controls.autoRotate
     return controls.autoRotate
   }
+
   function toggleGrid() {
     if (!grade) return true
     grade.visible = !grade.visible
     return grade.visible
   }
+
   function toggleWireframe() {
     wireframe = !wireframe
     meshes((m) => {
@@ -189,33 +220,44 @@ export function createViewer(container) {
     })
     return wireframe
   }
+
   function setColor(hex) {
     cor = hex
     if (!corPropria) return false // 3MF e GLB mantêm as cores originais
     meshes((m) => m.material.color.setHex(hex))
     return true
   }
- function dispose() {
-  rodando = false
-  renderer.dispose()
-  renderer.forceContextLoss()
-}
 
-return { loadModel, setView, toggleAutoRotate, toggleGrid, toggleWireframe, setColor, snapshot, dispose }
   function snapshot(larguraMax = 800, qualidade = 0.8) {
-  renderer.render(scene, camera)
-  const src = renderer.domElement
-  const esc = Math.min(1, larguraMax / src.width)
-  const c = document.createElement('canvas')
-  c.width = Math.round(src.width * esc)
-  c.height = Math.round(src.height * esc)
-  const ctx = c.getContext('2d')
-  const g = ctx.createRadialGradient(c.width / 2, c.height * 0.35, 0, c.width / 2, c.height * 0.35, c.width * 0.8)
-  g.addColorStop(0, '#1b2a3d')
-  g.addColorStop(1, '#0e1520')
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, c.width, c.height)
-  ctx.drawImage(src, 0, 0, c.width, c.height)
-  return new Promise((ok) => c.toBlob(ok, 'image/webp', qualidade))
-}
+    renderer.render(scene, camera)
+    const src = renderer.domElement
+    const esc = Math.min(1, larguraMax / src.width)
+    const c = document.createElement('canvas')
+    c.width = Math.round(src.width * esc)
+    c.height = Math.round(src.height * esc)
+    const ctx = c.getContext('2d')
+    const g = ctx.createRadialGradient(
+      c.width / 2, c.height * 0.35, 0,
+      c.width / 2, c.height * 0.35, c.width * 0.8
+    )
+    g.addColorStop(0, '#1b2a3d')
+    g.addColorStop(1, '#0e1520')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, c.width, c.height)
+    ctx.drawImage(src, 0, 0, c.width, c.height)
+    return new Promise((ok) => c.toBlob(ok, 'image/webp', qualidade))
+  }
+
+  function dispose() {
+    rodando = false
+    cancelAnimationFrame(frame)
+    observador.disconnect()
+    controls.dispose()
+    removerModelo()
+    renderer.dispose()
+    renderer.forceContextLoss()
+    renderer.domElement.remove()
+  }
+
+  return { loadModel, setView, toggleAutoRotate, toggleGrid, toggleWireframe, setColor, snapshot, dispose }
 }
