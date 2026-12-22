@@ -82,11 +82,8 @@ document.querySelector('#app').innerHTML = `
       </div>
 
       <div class="empty-projects">
-        
-          <div id="galeria-destaque" class="galeria"></div>
-        <p>
-          Veja de perto o que fazemos.
-        </p>
+        <div id="galeria-destaque" class="galeria"></div>
+        <p>Veja de perto o que fazemos.</p>
       </div>
     </section>
 
@@ -102,75 +99,69 @@ document.querySelector('#app').innerHTML = `
       </p>
     </section>
     <section class="model-viewer-section" id="modelos">
-    <div class="section-header">
-    <span class="eyebrow">EXPERIÊNCIA 3D</span>
-    <h2>Explore nossos modelos</h2>
-    <p>
-      Gire, aproxime e explore cada detalhe dos projetos da Ao Cubo³.
-    </p>
-  </div>
-    <div id="galeria" class="galeria"></div>
+      <div class="section-header">
+        <span class="eyebrow">EXPERIÊNCIA 3D</span>
+        <h2>Explore nossos modelos</h2>
+        <p>Gire, aproxime e explore cada detalhe dos projetos da Ao Cubo³.</p>
+      </div>
+      <div id="galeria" class="galeria"></div>
+      <div id="viewer-3d"></div>
+    </section>
 
-    <div id="viewer-3d"></div>
-  </div>
-  <section class="model-viewer-section" id="vendidos">
-  <div class="section-header">
-    <span class="eyebrow">FAVORITOS DOS CLIENTES</span>
-    <h2>Mais vendidos</h2>
-    <p>As peças que mais saem da nossa impressora.</p>
-  </div>
-  <div id="galeria-vendidos" class="galeria"></div>
-  </section>
-</section>
-<section class="contact-section" id="contato">
-  <div class="section-header">
-    <span class="eyebrow">CONTATO</span>
-    <h2>Vamos imprimir sua ideia?</h2>
-    <p>Fale com a gente e peça o seu orçamento.</p>
-  </div>
+    <section class="model-viewer-section" id="vendidos">
+      <div class="section-header">
+        <span class="eyebrow">FAVORITOS DOS CLIENTES</span>
+        <h2>Mais vendidos</h2>
+        <p>As peças que mais saem da nossa impressora.</p>
+      </div>
+      <div id="galeria-vendidos" class="galeria"></div>
+    </section>
 
-  <div class="contact-grid">
-  <a class="contact-card" target="_blank" rel="noopener"
-     href="https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent('Olá! Vim pelo site da Ao Cubo³ e gostaria de um orçamento.')}">
-    <div class="contact-icon zap">${ICONES.whatsapp}</div>
-    <div class="contact-text">
-      <small>WHATSAPP</small>
-      <strong>${CONTATO.whatsappExibido}</strong>
-      <span>Resposta mais rápida</span>
-    </div>
-  </a>
-
-  <a class="contact-card" href="mailto:${CONTATO.email}">
-    <div class="contact-icon mail">${ICONES.email}</div>
-    <div class="contact-text">
-      <small>E-MAIL</small>
-      <strong>${CONTATO.email.replace('@', '<wbr>@')}</strong>
-      <span>Envie arquivos e detalhes do projeto</span>
-    </div>
-  </a>
-
-  ${CONTATO.instagram ? `
-  <a class="contact-card" target="_blank" rel="noopener"
-     href="https://instagram.com/${CONTATO.instagram}">
-    <div class="contact-icon insta">${ICONES.instagram}</div>
-    <div class="contact-text">
-      <small>INSTAGRAM</small>
-      <strong>@${CONTATO.instagram}</strong>
-      <span>Veja nossos trabalhos</span>
-    </div>
-  </a>` : ''}
-
-  ${CONTATO.cidade ? `
-  <div class="contact-card">
-    <div class="contact-icon local">${ICONES.local}</div>
-    <div class="contact-text">
-      <small>LOCALIZAÇÃO</small>
-      <strong>${CONTATO.cidade}</strong>
-      <span>Atendimento e envios</span>
-    </div>
-  </div>` : ''}
-</div>
-</section>
+    <section class="contact-section" id="contato">
+      <div class="section-header">
+        <span class="eyebrow">CONTATO</span>
+        <h2>Vamos imprimir sua ideia?</h2>
+        <p>Fale com a gente e peça o seu orçamento.</p>
+      </div>
+      <div class="contact-grid">
+        <a class="contact-card" target="_blank" rel="noopener"
+           href="https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent('Olá! Vim pelo site da Ao Cubo³ e gostaria de um orçamento.')}">
+          <div class="contact-icon zap">${ICONES.whatsapp}</div>
+          <div class="contact-text">
+            <small>WHATSAPP</small>
+            <strong>${CONTATO.whatsappExibido}</strong>
+            <span>Resposta mais rápida</span>
+          </div>
+        </a>
+        <a class="contact-card" href="mailto:${CONTATO.email}">
+          <div class="contact-icon mail">${ICONES.email}</div>
+          <div class="contact-text">
+            <small>E-MAIL</small>
+            <strong>${CONTATO.email.replace('@', '<wbr>@')}</strong>
+            <span>Envie arquivos e detalhes do projeto</span>
+          </div>
+        </a>
+        ${CONTATO.instagram ? `
+        <a class="contact-card" target="_blank" rel="noopener"
+           href="https://instagram.com/${CONTATO.instagram}">
+          <div class="contact-icon insta">${ICONES.instagram}</div>
+          <div class="contact-text">
+            <small>INSTAGRAM</small>
+            <strong>@${CONTATO.instagram}</strong>
+            <span>Veja nossos trabalhos</span>
+          </div>
+        </a>` : ''}
+        ${CONTATO.cidade ? `
+        <div class="contact-card">
+          <div class="contact-icon local">${ICONES.local}</div>
+          <div class="contact-text">
+            <small>LOCALIZAÇÃO</small>
+            <strong>${CONTATO.cidade}</strong>
+            <span>Atendimento e envios</span>
+          </div>
+        </div>` : ''}
+      </div>
+    </section>
 
 <footer class="site-footer">© ${new Date().getFullYear()} Ao Cubo³ · Impressão 3D e Sistemas Digitais</footer>
 
