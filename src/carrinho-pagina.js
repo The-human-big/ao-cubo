@@ -46,6 +46,32 @@ export function paginaCarrinho() {
 
   const lista = document.querySelector('#carrinho-lista')
 
+  const finalizar = document.querySelector('#finalizar')
+
+  // Recalculado a cada mudança: o carrinho pode deixar de ser misto
+  function estadoAtacado() {
+    const itens = getCarrinho()
+    const qtdAtacado = itens.filter(ehAtacado).length
+    return {
+      temAtacado: qtdAtacado > 0,
+      carrinhoMisto: qtdAtacado > 0 && qtdAtacado !== itens.length,
+    }
+  }
+
+  function atualizarFinalizar() {
+    const { temAtacado, carrinhoMisto } = estadoAtacado()
+    finalizar.textContent = temAtacado ? 'Registrar pedido e abrir WhatsApp' : 'Finalizar no WhatsApp'
+    finalizar.disabled = carrinhoMisto
+    document.querySelector('.b2b-cart-note')?.remove()
+    if (!temAtacado) return
+    const aviso = document.createElement('p')
+    aviso.className = 'muted b2b-cart-note'
+    aviso.textContent = carrinhoMisto
+      ? 'Seu carrinho mistura produtos de varejo e atacado. Remova uma das modalidades para continuar.'
+      : 'Pedido de revenda: a solicitação será registrada no seu histórico e enviada pelo WhatsApp.'
+    document.querySelector('.carrinho-resumo').append(aviso)
+  }
+
   function render() {
     const c = getCarrinho()
     if (!c.length) return paginaCarrinho()
@@ -108,28 +134,14 @@ export function paginaCarrinho() {
     }
 
     document.querySelector('#carrinho-total').textContent = totalTexto()
+    atualizarFinalizar()
   }
 
   render()
 
-  const finalizar = document.querySelector('#finalizar')
-  const itensAtacado = getCarrinho().filter(ehAtacado)
-  const temAtacado = itensAtacado.length > 0
-  const carrinhoMisto = temAtacado && itensAtacado.length !== getCarrinho().length
-
-  if (temAtacado) {
-    finalizar.textContent = 'Registrar pedido e abrir WhatsApp'
-    const aviso = document.createElement('p')
-    aviso.className = 'muted b2b-cart-note'
-    aviso.textContent = carrinhoMisto
-      ? 'Seu carrinho mistura produtos de varejo e atacado. Remova uma das modalidades para continuar.'
-      : 'Pedido de revenda: a solicitação será registrada no seu histórico e enviada pelo WhatsApp.'
-    document.querySelector('.carrinho-resumo').append(aviso)
-    if (carrinhoMisto) finalizar.disabled = true
-  }
-
  finalizar.onclick = async () => {
   const itens = getCarrinho()
+  const { temAtacado, carrinhoMisto } = estadoAtacado()
   const msg =
     `Olá! Vim pela ${temAtacado ? 'área do revendedor' : 'loja'} da Ao Cubo³ e quero fazer um pedido:\n\n` +
     `${itensTexto()}\n\nTotal: ${totalTexto()}\n\n` +
@@ -145,7 +157,9 @@ export function paginaCarrinho() {
   }
 
   if (carrinhoMisto) return
-  const janela = window.open('', '_blank', 'noopener,noreferrer')
+  // Com 'noopener' o window.open devolve null; por isso o opener é cortado à mão
+  const janela = window.open('', '_blank')
+  if (janela) janela.opener = null
   finalizar.disabled = true
   const textoOriginal = finalizar.textContent
   finalizar.textContent = 'Registrando pedido…'
@@ -180,8 +194,10 @@ export function paginaCarrinho() {
     limpar()
     const msgFinal = `${msg}\nNúmero da solicitação: ${pedido.id}`
     const url = `https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent(msgFinal)}`
-    if (janela) janela.location.href = url
-    else window.location.href = url
+    if (janela) {
+      janela.location.href = url
+      paginaCarrinho() // esta aba continua aberta: mostra o carrinho já vazio
+    } else window.location.href = url
   } catch (err) {
     console.error(err)
     if (janela && !janela.closed) janela.close()

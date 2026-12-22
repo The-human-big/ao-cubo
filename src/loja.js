@@ -26,6 +26,7 @@ export async function paginaLoja() {
     .from('modelos')
     .select('id,codigo,nome,descricao,preco,capa_path,disponivel')
     .eq('disponivel', true)
+    .eq('somente_admin', false)
     .order('criado_em', { ascending: false })
 
   grid.setAttribute('aria-busy', 'false')

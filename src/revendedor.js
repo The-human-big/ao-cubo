@@ -336,6 +336,7 @@ const statusPedido = (status) => ({
   recebido: 'Recebido',
   em_analise: 'Em análise',
   aprovado: 'Aprovado',
+  em_producao: 'Em produção',
   enviado: 'Enviado',
   concluido: 'Concluído',
   cancelado: 'Cancelado',
@@ -443,7 +444,7 @@ async function paginaCatalogo(rev) {
 
   const { data: produtos, error: errP } = await supabase
     .from('modelos')
-    .select('id,nome,preco,preco_revenda,capa_path,somente_admin')
+    .select('id,codigo,nome,preco,preco_revenda,capa_path,somente_admin')
     .eq('disponivel', true)
     .eq('somente_admin', false)
     .order('criado_em', { ascending: false })
@@ -520,6 +521,7 @@ async function paginaCatalogo(rev) {
         btn.onclick = () => {
           adicionar({
             id: `${m.id}:rev`,
+            codigo: m.codigo,
             nome: m.nome,
             preco: precoRev,
             capa: urlPublica(m.capa_path),

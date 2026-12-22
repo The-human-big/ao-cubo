@@ -72,8 +72,12 @@ async function enviarCapa(blob) {
 /* ---------- Roteador ---------- */
 
 export function initPortal() {
-  window.addEventListener('hashchange', () => {
-    if (location.hash.startsWith('#/')) location.reload()
+  window.addEventListener('hashchange', (e) => {
+    if (location.hash.startsWith('#/')) return location.reload()
+    // O supabase-js limpa o hash do link de recuperação de senha: não recarregar
+    if (e.oldURL.includes('access_token=')) return
+    // Saindo de uma página interna sem ser por uma âncora dela (ex.: botão voltar)
+    if (ativo && !document.getElementById(location.hash.slice(1))) location.reload()
   })
 
   const h = location.hash
@@ -106,6 +110,7 @@ export async function carregarGaleria(box, coluna = 'publico', textoVazio = 'Em 
     .from('modelos')
     .select('id,nome,capa_path')
     .eq(coluna, true)
+    .eq('somente_admin', false)
     .order('criado_em', { ascending: false })
 
   if (error) {
@@ -257,9 +262,15 @@ async function paginaPublica(id) {
     document.querySelector('#p-loja').hidden = false
     document.querySelector('#p-preco').textContent = fmtBRL(data.preco)
     const btn = document.querySelector('#add-cart')
-    btn.onclick = () => {
+    btn.onclick = async () => {
+      let codigo = data.codigo
+      if (codigo == null) {
+        const r = await supabase.from('modelos').select('codigo').eq('id', data.id).maybeSingle()
+        codigo = r.data?.codigo
+      }
       adicionar({
         id: data.id,
+        codigo,
         nome: data.nome,
         preco: data.preco ?? null,
         capa: urlPublica(data.capa_path),

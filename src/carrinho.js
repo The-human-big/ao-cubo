@@ -30,7 +30,10 @@ export function salvarCarrinho(itens) {
 export function adicionar(item) {
   const c = getCarrinho()
   const ex = c.find((i) => i.id === item.id)
-  if (ex) ex.qtd += 1
+  if (ex) {
+    ex.qtd += 1
+    ex.codigo ??= item.codigo
+  }
   else c.push({ ...item, qtd: 1 })
   salvarCarrinho(c)
 }
