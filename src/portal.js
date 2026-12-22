@@ -346,11 +346,19 @@ function mostrarCarregando(texto) {
 async function paginaAdmin() {
   document.title = 'Área administrativa · Ao Cubo³'
   mostrarCarregando('Verificando seu acesso…')
-  const { data } = await supabase.auth.getSession()
+
+  const { data, error: erroSessao } =
+    await supabase.auth.getSession()
+
+  if (erroSessao) return acessoIndisponivel(erroSessao)
   if (!data.session) return login()
-  const { rev, error } = await verificarRevendedor()
+
+  const { data: admin, error } =
+    await supabase.rpc('eh_admin')
+
   if (error) return acessoIndisponivel(error)
-  if (rev) return semPermissao()
+  if (admin !== true) return semPermissao()
+
   painel()
 }
 
