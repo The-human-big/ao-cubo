@@ -474,6 +474,8 @@ function painel() {
           <a href="#admin-cadastro"><span>＋</span> Novo modelo</a>
           <a href="#admin-catalogo"><span>▦</span> Catálogo 3D</a>
           <a href="#admin-pedidos"><span>▤</span> Pedidos</a>
+          <a href="#admin-pagamentos"><span>＄</span> Pagamentos</a>
+          <a href="#admin-clientes"><span>♧</span> Controle de clientes</a>
           <a href="#admin-revendedores"><span>♙</span> Revendedores</a>
         </nav>
         <div class="admin-sidebar-bottom">
@@ -587,6 +589,14 @@ function painel() {
             <div id="admin-pedidos-lista" aria-live="polite"><p class="muted">Carregando pedidos…</p></div>
           </section>
 
+          <section class="painel-bloco admin-panel-card" id="admin-pagamentos">
+            <div class="admin-section-heading"><div><span class="admin-kicker">FINANCEIRO</span><h2>Pagamentos</h2><p>Pagamentos de compras adiantadas e valores pendentes de repasse.</p></div></div>
+            <div id="admin-pagamentos-lista" aria-live="polite"><p class="muted">Carregando pagamentos…</p></div>
+          </section>
+          <section class="painel-bloco admin-panel-card" id="admin-clientes">
+            <div class="admin-section-heading"><div><span class="admin-kicker">CONTAS A RECEBER</span><h2>Controle de clientes</h2><p>Saldo acumulado, pedidos em aberto e baixa de repasses por revendedor.</p></div></div>
+            <div id="admin-clientes-lista" aria-live="polite"><p class="muted">Carregando clientes…</p></div>
+          </section>
           <section class="painel-bloco admin-panel-card" id="admin-revendedores">
             <div class="admin-section-heading">
               <div><span class="admin-kicker">REDE DE PARCEIROS</span><h2>Revendedores</h2><p>Gerencie acessos, convites e condições comerciais.</p></div>
@@ -612,7 +622,7 @@ function painel() {
   })
 
   const catalogo = initCatalogoAdmin({
-    capaDoModelo, enviarCapa, paraNumero, linkDe, aoMudar: atualizarResumoAdmin,
+    capaDoModelo, enviarCapa, paraWebp, paraNumero, linkDe, aoMudar: atualizarResumoAdmin,
   })
 
   document.querySelector('#f-up').onsubmit = async (e) => {
@@ -684,6 +694,8 @@ function painel() {
   atualizarResumoAdmin()
   initSecaoRevendedores()
   carregarPedidosAdmin()
+  carregarPagamentosAdmin()
+  carregarControleClientes()
 }
 
 async function carregarPedidosAdmin() {
@@ -691,7 +703,7 @@ async function carregarPedidosAdmin() {
   if (!lista) return
   const { data, error } = await supabase
     .from('pedidos_revendedores')
-    .select('id,usuario_id,revendedor_nome,itens,total,status,criado_em')
+    .select('id,usuario_id,revendedor_id,revendedor_nome,itens,total,status,criado_em,modalidade_pagamento,forma_pagamento,pagamento_status,tipo_entrega,endereco_entrega,troco_para')
     .order('criado_em', { ascending: false })
     .limit(100)
   lista.innerHTML = ''
@@ -714,7 +726,88 @@ async function carregarPedidosAdmin() {
     for (const st of estados) { const opt = document.createElement('option'); opt.value=st; opt.textContent=nomes[st]; select.append(opt) }
     select.value = estados.includes(pedido.status) ? pedido.status : 'recebido'
     select.onchange = async () => { select.disabled=true; const {error} = await supabase.from('pedidos_revendedores').update({status:select.value}).eq('id',pedido.id); select.disabled=false; if(error){alert('Não foi possível atualizar: '+error.message); select.value=pedido.status} else pedido.status=select.value }
-    card.append(head, itens, total, select); lista.append(card)
+    const comercial = document.createElement('p')
+    comercial.className = 'muted'
+    comercial.textContent = pedido.modalidade_pagamento === 'repasse'
+      ? 'Modalidade: Repasse · pagamento posterior'
+      : `Modalidade: Compra adiantada · ${pedido.forma_pagamento === 'dinheiro' ? 'Dinheiro' : 'PIX'}`
+    const entregaInfo = document.createElement('p')
+    entregaInfo.className = 'muted'
+    entregaInfo.textContent = pedido.tipo_entrega === 'entrega'
+      ? `Entrega: ${pedido.endereco_entrega || 'endereço não informado'}`
+      : 'Entrega: retirada / combinar'
+    card.append(head, itens, total, comercial, entregaInfo, select); lista.append(card)
+  }
+}
+
+
+async function carregarPagamentosAdmin() {
+  const lista = document.querySelector('#admin-pagamentos-lista')
+  if (!lista) return
+  const { data, error } = await supabase.from('pedidos_revendedores')
+    .select('id,revendedor_id,revendedor_nome,total,modalidade_pagamento,forma_pagamento,pagamento_status,criado_em')
+    .order('criado_em', { ascending: false }).limit(200)
+  lista.innerHTML = ''
+  if (error) { lista.textContent = `Não foi possível carregar pagamentos: ${error.message}`; return }
+  if (!data?.length) { lista.textContent = 'Nenhum lançamento financeiro.'; return }
+  for (const p of data) {
+    const card = document.createElement('article'); card.className = 'admin-order'
+    const nome = document.createElement('strong')
+    nome.textContent = `${p.revendedor_nome} · ${p.total == null ? 'Sob consulta' : Number(p.total).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`
+    const info = document.createElement('p'); info.className = 'muted'
+    info.textContent = p.modalidade_pagamento === 'repasse'
+      ? 'Repasse · forma de pagamento não aplicável · saldo a receber'
+      : `Compra adiantada · ${p.forma_pagamento === 'dinheiro' ? 'Dinheiro' : 'PIX'}`
+    const status = document.createElement('select')
+    status.setAttribute('aria-label', 'Situação do pagamento')
+    for (const [v,t] of [['aguardando','Aguardando'],['pendente','Pendente'],['pago','Pago'],['cancelado','Cancelado']]) {
+      const o=document.createElement('option'); o.value=v; o.textContent=t; status.append(o)
+    }
+    status.value = p.pagamento_status || (p.modalidade_pagamento === 'repasse' ? 'pendente' : 'aguardando')
+    status.onchange = async () => {
+      status.disabled=true
+      const {error:e} = await supabase.from('pedidos_revendedores').update({pagamento_status:status.value}).eq('id',p.id)
+      status.disabled=false
+      if(e){alert('Falha ao atualizar pagamento: '+e.message); status.value=p.pagamento_status || 'aguardando'}
+      else p.pagamento_status=status.value
+    }
+    card.append(nome, info, status); lista.append(card)
+  }
+}
+
+async function carregarControleClientes() {
+  const lista = document.querySelector('#admin-clientes-lista')
+  if (!lista) return
+  const [rv, pedidos] = await Promise.all([
+    supabase.from('revendedores').select('id,nome,email,modalidade_pagamento,ativo').order('nome'),
+    supabase.from('pedidos_revendedores').select('revendedor_id,total,pagamento_status,modalidade_pagamento')
+  ])
+  lista.innerHTML = ''
+  if (rv.error || pedidos.error) {
+    lista.textContent = `Não foi possível carregar o controle: ${(rv.error || pedidos.error).message}`
+    return
+  }
+  if (!rv.data?.length) { lista.textContent = 'Nenhum cliente cadastrado.'; return }
+  for (const r of rv.data) {
+    const lanc = (pedidos.data || []).filter(p => p.revendedor_id === r.id && p.modalidade_pagamento === 'repasse' && p.pagamento_status !== 'pago' && p.pagamento_status !== 'cancelado')
+    const saldo = lanc.reduce((s,p) => s + (Number(p.total) || 0), 0)
+    const card = document.createElement('article'); card.className = 'admin-order'
+    const nome = document.createElement('strong'); nome.textContent = r.nome
+    const email = document.createElement('p'); email.className = 'muted'; email.textContent = r.email || 'Sem e-mail'
+    const tipo = document.createElement('p'); tipo.className = 'muted'; tipo.textContent = r.modalidade_pagamento === 'repasse' ? 'Repasse' : 'Compra adiantada'
+    const saldoEl = document.createElement('strong'); saldoEl.textContent = `Saldo de repasse em aberto: ${saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`
+    const qtd = document.createElement('p'); qtd.className = 'muted'; qtd.textContent = `${lanc.length} pedido(s) pendente(s)`
+    const quitar = document.createElement('button'); quitar.type='button'; quitar.className='btn small'; quitar.textContent='Dar baixa nos repasses'
+    quitar.disabled = !lanc.length
+    quitar.onclick = async () => {
+      if (!confirm(`Confirmar recebimento de ${saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} de ${r.nome}?`)) return
+      quitar.disabled=true
+      const ids = lanc.map(p => p.id)
+      const {error:e} = await supabase.from('pedidos_revendedores').update({pagamento_status:'pago'}).in('id',ids)
+      if(e){alert('Não foi possível dar baixa: '+e.message); quitar.disabled=false}
+      else carregarControleClientes()
+    }
+    card.append(nome,email,tipo,saldoEl,qtd,quitar); lista.append(card)
   }
 }
 

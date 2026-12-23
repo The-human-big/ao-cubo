@@ -91,7 +91,7 @@ async function caminhosEmUso() {
 
 /* ---------- Catálogo ---------- */
 
-export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraNumero, linkDe, aoMudar }) {
+export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraWebp, paraNumero, linkDe, aoMudar }) {
   const lista = document.querySelector('#lista')
   const busca = document.querySelector('#admin-busca-modelo')
   const filtro = document.querySelector('#cat-filtro')
@@ -279,26 +279,50 @@ export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraNumero, linkDe
       marcadores.append(l)
     }
 
-    const textoCapa = m.capa_path ? 'Refazer capa' : 'Gerar capa'
-    const capa = botao(textoCapa, async () => {
-      capa.disabled = true
-      capa.textContent = 'Gerando…'
+    // Envia a capa nova, atualiza o registro e só então apaga a antiga
+    async function substituirCapa(btn, textoOcupado, criarImagem) {
+      const texto = btn.textContent
+      btn.disabled = true
+      btn.textContent = textoOcupado
       let novo
       try {
-        const blob = await capaDoModelo(urlPublica(m.arquivo_path), m.formato)
-        novo = await enviarCapa(blob)
-        const { error } = await supabase.from('modelos').update({ capa_path: novo }).eq('id', m.id)
+        const antiga = m.capa_path
+        novo = await enviarCapa(await criarImagem())
+        const { data, error } = await supabase
+          .from('modelos').update({ capa_path: novo }).eq('id', m.id).select('id')
         if (error) throw error
-        if (m.capa_path) await supabase.storage.from(BUCKET).remove([m.capa_path])
+        if (!data?.length) throw new Error('Não foi possível atualizar o modelo (sem permissão?).')
+        novo = null // já está em uso: não apagar em caso de erro daqui em diante
+        if (antiga) {
+          // Sem permissão o Storage não devolve erro, só uma lista vazia
+          const { data: apagados, error: erroArq } = await supabase.storage.from(BUCKET).remove([antiga])
+          if (erroArq || !apagados?.length) {
+            alert('Capa trocada, mas a imagem antiga não foi apagada. Verifique a política de exclusão do Storage.')
+          }
+        }
         atualizarTudo()
       } catch (err) {
         // não deixa a capa nova ocupando espaço se o registro não foi atualizado
         if (novo) await supabase.storage.from(BUCKET).remove([novo])
         alert('Erro: ' + (err.message || err))
-        capa.disabled = false
-        capa.textContent = textoCapa
+        btn.disabled = false
+        btn.textContent = texto
       }
-    })
+    }
+
+    const trocar = botao('Trocar capa', () => {
+      const entrada = el('input')
+      entrada.type = 'file'
+      entrada.accept = 'image/*'
+      entrada.onchange = () => {
+        const arquivo = entrada.files[0]
+        if (arquivo) substituirCapa(trocar, 'Enviando…', () => paraWebp(arquivo))
+      }
+      entrada.click()
+    }, { aria: `Trocar a capa de ${m.nome}` })
+
+    const capa = botao(m.capa_path ? 'Refazer capa 3D' : 'Gerar capa 3D', () =>
+      substituirCapa(capa, 'Gerando…', () => capaDoModelo(urlPublica(m.arquivo_path), m.formato)))
 
     const precos = botao('Preços', async () => {
       const p = prompt('Preço em R$ (vazio = Sob consulta):', m.preco ?? '')
@@ -329,6 +353,7 @@ export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraNumero, linkDe
     const acoes = el('div', 'cat-grupo')
     acoes.append(
       precos,
+      trocar,
       capa,
       botao('Abrir', () => window.open(link, '_blank')),
       botao('Copiar link', async () => { await navigator.clipboard.writeText(link); alert('Link copiado!') }),

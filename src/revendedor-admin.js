@@ -24,6 +24,14 @@ export function htmlSecaoRevendedores() {
           <label for="rev-cad-email">E-mail do revendedor</label>
           <input id="rev-cad-email" type="email" placeholder="revendedor@email.com" required autocomplete="off" inputmode="email">
         </div>
+        <div class="campo">
+          <label for="rev-modalidade">Modalidade comercial</label>
+          <select id="rev-modalidade">
+            <option value="compra_adiantada">Compra adiantada (PIX ou dinheiro)</option>
+            <option value="repasse">Repasse (paga depois)</option>
+          </select>
+          <small class="campo-dica">No repasse, o pedido entra como valor pendente e não exige forma de pagamento no pedido.</small>
+        </div>
         <div class="campo" data-campo="desconto-rev">
           <label for="rev-desconto">Desconto % (aplicado quando não houver preço revenda)</label>
           <input id="rev-desconto" type="number" step="0.01" min="0" max="100" inputmode="decimal" value="20">
@@ -45,6 +53,7 @@ export function initSecaoRevendedores() {
     const nome = document.querySelector('#rev-nome').value.trim()
     const email = document.querySelector('#rev-cad-email').value.trim().toLowerCase()
     const desconto = Number(String(document.querySelector('#rev-desconto').value).replace(',', '.')) || 0
+    const modalidade = document.querySelector('#rev-modalidade').value
     if (!nome) { msg.textContent = 'Informe o nome da empresa.'; document.querySelector('#rev-nome').focus(); return }
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
       msg.textContent = 'Informe um e-mail válido.'
@@ -62,7 +71,7 @@ export function initSecaoRevendedores() {
 
     const token = crypto.randomUUID()
     const { error } = await supabase.from('revendedores').insert({
-      nome, email, desconto, invite_token: token, ativo: true,
+      nome, email, desconto, modalidade_pagamento: modalidade, invite_token: token, ativo: true,
     })
     btn.disabled = false
 
@@ -82,6 +91,7 @@ export function initSecaoRevendedores() {
 
     form.reset()
     document.querySelector('#rev-desconto').value = 20
+    document.querySelector('#rev-modalidade').value = 'compra_adiantada'
     listar()
   }
 
@@ -137,7 +147,23 @@ async function listar() {
     }
     ativo.append(cb, ' Ativo')
 
-    row.append(nome, emailEl, ativo)
+    const modalidade = document.createElement('span')
+    modalidade.className = 'muted'
+    modalidade.textContent = r.modalidade_pagamento === 'repasse' ? 'Repasse · paga depois' : 'Compra adiantada · PIX/dinheiro'
+    const selModalidade = document.createElement('select')
+    selModalidade.setAttribute('aria-label', `Modalidade comercial de ${r.nome}`)
+    for (const [v, t] of [['compra_adiantada','Compra adiantada'],['repasse','Repasse']]) {
+      const op = document.createElement('option'); op.value = v; op.textContent = t; selModalidade.append(op)
+    }
+    selModalidade.value = r.modalidade_pagamento || 'compra_adiantada'
+    selModalidade.onchange = async () => {
+      selModalidade.disabled = true
+      const { error } = await supabase.from('revendedores').update({ modalidade_pagamento: selModalidade.value }).eq('id', r.id)
+      selModalidade.disabled = false
+      if (error) { alert('Erro ao atualizar modalidade: ' + error.message); selModalidade.value = r.modalidade_pagamento || 'compra_adiantada' }
+      else { r.modalidade_pagamento = selModalidade.value; modalidade.textContent = selModalidade.value === 'repasse' ? 'Repasse · paga depois' : 'Compra adiantada · PIX/dinheiro' }
+    }
+    row.append(nome, emailEl, modalidade, selModalidade, ativo)
 
     if (r.invite_token) {
       const link = linkCadastro(r.invite_token)

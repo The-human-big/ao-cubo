@@ -39,6 +39,30 @@ export function paginaCarrinho(atacado = false) {
         <h1>${titulo}</h1>
       </section>
       <div id="carrinho-lista" class="carrinho-lista"></div>
+      <section class="checkout-extra">
+        <h2>Entrega e pagamento</h2>
+        <div class="form-grid">
+          <label class="campo">Tipo de entrega
+            <select id="pedido-entrega">
+              <option value="retirada">Retirada / combinar</option>
+              <option value="entrega">Entrega</option>
+            </select>
+          </label>
+          <label class="campo" id="campo-endereco" hidden>Endereço para entrega
+            <input id="pedido-endereco" type="text" placeholder="Rua, número, bairro e referência">
+          </label>
+          <label class="campo">Forma de pagamento
+            <select id="pedido-pagamento">
+              <option value="pix">PIX</option>
+              <option value="dinheiro">Dinheiro</option>
+            </select>
+          </label>
+          <label class="campo" id="campo-troco" hidden>Troco para quanto?
+            <input id="pedido-troco" type="number" min="0" step="0.01" placeholder="Ex.: 100,00">
+          </label>
+        </div>
+        <p class="muted" id="pedido-checkout-ajuda">Selecione entrega e forma de pagamento para continuar.</p>
+      </section>
       <div class="carrinho-resumo">
         <div>
           <span class="muted">Total</span>
@@ -50,6 +74,7 @@ export function paginaCarrinho(atacado = false) {
   ligarContador()
 
   const lista = document.querySelector('#carrinho-lista')
+  const resumoCarrinhoLocal = () => getCarrinho(atacado).reduce((s, i) => s + (Number(i.preco) || 0) * i.qtd, 0)
 
   function render() {
     const c = getCarrinho(atacado)
@@ -113,6 +138,14 @@ export function paginaCarrinho(atacado = false) {
 
   render()
 
+  const entrega = document.querySelector('#pedido-entrega')
+  const endereco = document.querySelector('#pedido-endereco')
+  const campoEndereco = document.querySelector('#campo-endereco')
+  const pagamento = document.querySelector('#pedido-pagamento')
+  const troco = document.querySelector('#pedido-troco')
+  const campoTroco = document.querySelector('#campo-troco')
+  entrega.onchange = () => { campoEndereco.hidden = entrega.value !== 'entrega' }
+  pagamento.onchange = () => { campoTroco.hidden = pagamento.value !== 'dinheiro' }
   const finalizar = document.querySelector('#finalizar')
   if (atacado) {
     finalizar.textContent = 'Registrar pedido e abrir WhatsApp'
@@ -124,10 +157,41 @@ export function paginaCarrinho(atacado = false) {
 
  finalizar.onclick = async () => {
   const itens = getCarrinho(atacado)
+  let revAtual = null
+  if (atacado) {
+    const { data: { user }, error: erroUser } = await supabase.auth.getUser()
+    if (erroUser || !user) { alert('Sua sessão de revendedor não está ativa. Entre novamente.'); return }
+    const { data: rev, error: erroRev } = await supabase.rpc('revendedor_atual').maybeSingle()
+    if (erroRev || !rev) { alert('Não foi possível validar seu cadastro de revendedor.'); return }
+    revAtual = rev
+    const repasse = rev.modalidade_pagamento === 'repasse'
+    document.querySelector('#pedido-pagamento').closest('.campo').hidden = repasse
+    document.querySelector('#campo-troco').hidden = true
+    document.querySelector('#pedido-checkout-ajuda').textContent = repasse
+      ? 'Modalidade repasse: o pagamento será controlado posteriormente pela Ao Cubo³.'
+      : 'Compra adiantada: selecione PIX ou dinheiro.'
+  }
+  const tipoEntrega = entrega.value
+  const enderecoTexto = endereco.value.trim()
+  const formaPagamento = atacado && revAtual?.modalidade_pagamento === 'repasse' ? null : pagamento.value
+  const trocoValor = formaPagamento === 'dinheiro' ? troco.value.trim() : ''
+  if (tipoEntrega === 'entrega' && !enderecoTexto) {
+    alert('Informe o endereço para entrega.')
+    endereco.focus()
+    return
+  }
+  if (formaPagamento === 'dinheiro' && trocoValor &&
+      Number(trocoValor.replace(',', '.')) < Number(resumoCarrinhoLocal())) {
+    alert('O valor informado para troco precisa ser maior ou igual ao total.')
+    troco.focus()
+    return
+  }
   const msg =
     `Olá! Vim pela ${atacado ? 'área do revendedor' : 'loja'} da Ao Cubo³ e quero fazer um pedido:\n\n` +
-    `${itensTexto(atacado)}\n\nTotal: ${totalTexto(atacado)}\n\n` +
-    `Aguardo instruções de pagamento e envio.`
+    `${itensTexto(atacado)}\n\nTotal: ${totalTexto(atacado)}\n` +
+    `Entrega: ${tipoEntrega === 'entrega' ? 'Entrega' : 'Retirada / combinar'}\n${tipoEntrega === 'entrega' ? `Endereço: ${enderecoTexto}\n` : ''}` +
+    `${formaPagamento ? `Pagamento: ${formaPagamento.toUpperCase()}\n${formaPagamento === 'dinheiro' && trocoValor ? `Troco para: R$ ${trocoValor}\n` : ''}` : 'Pagamento: repasse (a pagar posteriormente)\n'}\n` +
+    `Aguardo confirmação do pedido.`
 
   if (!atacado) {
     window.open(
@@ -146,12 +210,8 @@ export function paginaCarrinho(atacado = false) {
   finalizar.textContent = 'Registrando pedido…'
 
   try {
-    const { data: { user }, error: erroUser } = await supabase.auth.getUser()
-    if (erroUser || !user) throw new Error('Sua sessão de revendedor não está ativa. Entre novamente.')
-
-    const { data: rev, error: erroRev } = await supabase.rpc('revendedor_atual').maybeSingle()
-    if (erroRev || !rev) throw new Error('Não foi possível validar seu cadastro de revendedor. Entre novamente.')
-
+    const user = (await supabase.auth.getUser()).data.user
+    const rev = revAtual
     const { data: pedido, error } = await supabase.from('pedidos_revendedores').insert({
       usuario_id: user.id,
       revendedor_id: rev.id,
@@ -168,6 +228,12 @@ export function paginaCarrinho(atacado = false) {
         ? null
         : itens.reduce((s, i) => s + Number(i.preco) * Number(i.qtd), 0),
       status: 'recebido',
+      modalidade_pagamento: rev.modalidade_pagamento || 'compra_adiantada',
+      forma_pagamento: (rev.modalidade_pagamento || 'compra_adiantada') === 'compra_adiantada' ? formaPagamento : null,
+      tipo_entrega: tipoEntrega,
+      endereco_entrega: tipoEntrega === 'entrega' ? enderecoTexto : null,
+      troco_para: formaPagamento === 'dinheiro' && trocoValor ? Number(trocoValor.replace(',', '.')) : null,
+      pagamento_status: (rev.modalidade_pagamento || 'compra_adiantada') === 'repasse' ? 'pendente' : 'aguardando',
     }).select('id').single()
 
     if (error) throw error
