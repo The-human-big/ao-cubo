@@ -2552,3 +2552,10 @@ section[id] {
 
 .admin-stock-row{display:grid;grid-template-columns:minmax(140px,1fr) minmax(90px,130px) minmax(90px,130px) auto;align-items:end;gap:10px;padding:12px 0;border-bottom:1px solid var(--admin-line)}.admin-stock-row strong{align-self:center;color:var(--admin-text);font-size:12px}.admin-stock-row label{display:grid;gap:5px;color:var(--admin-muted);font-size:10px}.admin-stock-row input{width:100%;min-height:36px;padding:7px 9px;border:1px solid var(--admin-line);border-radius:8px;background:#0b1420;color:#fff}.admin-stock-row.is-low strong{color:#ff777e}@media(max-width:650px){.admin-stock-row{grid-template-columns:1fr 1fr}.admin-stock-row strong{grid-column:1/-1}.admin-stock-row button{grid-column:1/-1}}
 .b2b-payment{padding:8px 10px;border-radius:8px;font-size:11px;font-weight:800}.b2b-payment.is-unpaid{background:rgba(190,35,45,.10);border:1px solid rgba(210,55,65,.25);color:#d9414b}.b2b-payment.is-paid{background:rgba(40,150,95,.10);border:1px solid rgba(40,150,95,.25);color:#23945c}.b2b-delivery-info{margin:0;color:var(--muted);font-size:11px!important;line-height:1.5}
+
+
+/* Arquivamento de pedidos — histórico reversível */
+.admin-orders-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:4px 0 12px; flex-wrap:wrap; }
+.admin-orders-list { display:grid; gap:0; }
+.admin-archive-btn { justify-self:start; border-color:rgba(255,255,255,.16); }
+.admin-order.is-archived { opacity:.82; border-left:2px solid #718096; padding-left:12px; }

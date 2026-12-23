@@ -702,9 +702,10 @@ function painel() {
 async function carregarPedidosAdmin() {
   const lista = document.querySelector('#admin-pedidos-lista')
   if (!lista) return
+  let mostrarArquivados = false
   const { data, error } = await supabase
     .from('pedidos_revendedores')
-    .select('id,usuario_id,revendedor_nome,itens,total,status,criado_em,modalidade_pagamento,pagamento_status,forma_pagamento,previsao_pagamento,pago_em,tipo_entrega,endereco_entrega,status_entrega,codigo_rastreio,previsao_entrega,observacao_entrega')
+    .select('id,usuario_id,revendedor_nome,itens,total,status,criado_em,modalidade_pagamento,pagamento_status,forma_pagamento,previsao_pagamento,pago_em,tipo_entrega,endereco_entrega,status_entrega,codigo_rastreio,previsao_entrega,observacao_entrega,arquivado_em')
     .order('criado_em', { ascending: false })
     .limit(100)
   lista.innerHTML = ''
@@ -713,6 +714,12 @@ async function carregarPedidosAdmin() {
     p.textContent = `Não foi possível carregar os pedidos: ${error.message}`; lista.append(p); return
   }
   if (!data?.length) { lista.innerHTML = '<p class="muted">Nenhum pedido registrado.</p>'; return }
+  const barra = document.createElement('div'); barra.className = 'admin-orders-toolbar'
+  const contador = document.createElement('span'); contador.className = 'muted'
+  const alternar = document.createElement('button'); alternar.type = 'button'; alternar.className = 'btn small btn-ghost'
+  const areaPedidos = document.createElement('div'); areaPedidos.className = 'admin-orders-list'
+  alternar.onclick = () => { mostrarArquivados = !mostrarArquivados; renderizarPedidos() }
+  barra.append(contador, alternar); lista.append(barra, areaPedidos)
   const estados = ['recebido', 'em_analise', 'aprovado', 'em_producao', 'enviado', 'concluido', 'cancelado']
   const nomes = { recebido: 'Recebido', em_analise: 'Em análise', aprovado: 'Aprovado', em_producao: 'Em produção', enviado: 'Enviado', concluido: 'Concluído', cancelado: 'Cancelado' }
   const hoje = new Date().toISOString().slice(0, 10)
@@ -724,8 +731,14 @@ async function carregarPedidosAdmin() {
     if (error) { alert('Não foi possível salvar: ' + error.message); return false }
     return true
   }
-  for (const pedido of data) {
-    const card = document.createElement('article'); card.className = 'admin-order'
+  const renderizarPedidos = () => {
+    areaPedidos.innerHTML = ''
+    const visiveis = data.filter(p => mostrarArquivados ? !!p.arquivado_em : !p.arquivado_em)
+    contador.textContent = `${visiveis.length} pedido(s) ${mostrarArquivados ? 'arquivado(s)' : 'ativo(s)'}`
+    alternar.textContent = mostrarArquivados ? 'Ver pedidos ativos' : 'Ver arquivados'
+    if (!visiveis.length) { const vazio = document.createElement('p'); vazio.className = 'muted'; vazio.textContent = mostrarArquivados ? 'Nenhum pedido arquivado.' : 'Nenhum pedido ativo.'; areaPedidos.append(vazio); return }
+    for (const pedido of visiveis) {
+    const card = document.createElement('article'); card.className = 'admin-order' + (pedido.arquivado_em ? ' is-archived' : '')
     const head = document.createElement('div'); head.className = 'admin-order-head'
     const title = document.createElement('strong'); title.textContent = `#${String(pedido.id).slice(0,8).toUpperCase()} · ${pedido.revendedor_nome}`
     const date = document.createElement('span'); date.className = 'muted'; date.textContent = new Date(pedido.criado_em).toLocaleString('pt-BR')
@@ -774,10 +787,19 @@ async function carregarPedidosAdmin() {
     const salvarEntrega=document.createElement('button');salvarEntrega.type='button';salvarEntrega.className='btn small';salvarEntrega.textContent='Salvar entrega'
     salvarEntrega.onclick=async()=>{const campos={tipo_entrega:tipo.value,endereco_entrega:endereco.value.trim()||null,status_entrega:se.value,codigo_rastreio:rastreio.value.trim()||null,previsao_entrega:pe.value||null,observacao_entrega:obs.value.trim()||null};if(await atualizar(pedido.id,campos,salvarEntrega))Object.assign(pedido,campos)}
     entrega.append(eh,tipo,endereco,se,rastreio,pe,obs,salvarEntrega)
-    card.append(head,itens,total,select,financeiro,entrega); lista.append(card)
+    const arquivar = document.createElement('button'); arquivar.type = 'button'; arquivar.className = 'btn small btn-ghost admin-archive-btn'; arquivar.textContent = pedido.arquivado_em ? 'Restaurar pedido' : 'Arquivar pedido'
+    arquivar.onclick = async () => {
+      const acao = pedido.arquivado_em ? 'restaurar' : 'arquivar'
+      if (!confirm(`${acao === 'arquivar' ? 'Arquivar' : 'Restaurar'} o pedido #${String(pedido.id).slice(0,8).toUpperCase()}? ${acao === 'arquivar' ? 'Ele sairá da lista ativa, mas continuará salvo no histórico.' : 'Ele voltará para a lista ativa.'}`)) return
+      const valor = pedido.arquivado_em ? null : new Date().toISOString()
+      if (await atualizar(pedido.id, { arquivado_em: valor }, arquivar)) { pedido.arquivado_em = valor; renderizarPedidos() }
+    }
+    card.append(head,itens,total,select,financeiro,entrega,arquivar); areaPedidos.append(card)
+    }
   }
+  renderizarPedidos()
   const entregas=document.querySelector('#admin-entregas-lista')
-  if(entregas){entregas.innerHTML='';for(const pedido of data){const linha=document.createElement('article');linha.className='admin-delivery-row';const nome=document.createElement('strong');nome.textContent=`#${String(pedido.id).slice(0,8).toUpperCase()} · ${pedido.revendedor_nome}`;const estado=document.createElement('span');estado.textContent=({aguardando:'Aguardando preparação',preparando:'Separando pedido',pronto:'Pronto para retirada',despachado:'Despachado / saiu para entrega',entregue:'Entregue'}[pedido.status_entrega]||'Aguardando preparação');const detalhe=document.createElement('small');detalhe.textContent=[pedido.tipo_entrega||'Tipo não definido',pedido.endereco_entrega,pedido.codigo_rastreio?'Rastreio: '+pedido.codigo_rastreio:null,pedido.previsao_entrega?'Previsão: '+new Date(pedido.previsao_entrega+'T12:00:00').toLocaleDateString('pt-BR'):null].filter(Boolean).join(' · ');linha.append(nome,estado,detalhe);entregas.append(linha)}}
+  if(entregas){entregas.innerHTML='';for(const pedido of data.filter(p => !p.arquivado_em)){const linha=document.createElement('article');linha.className='admin-delivery-row';const nome=document.createElement('strong');nome.textContent=`#${String(pedido.id).slice(0,8).toUpperCase()} · ${pedido.revendedor_nome}`;const estado=document.createElement('span');estado.textContent=({aguardando:'Aguardando preparação',preparando:'Separando pedido',pronto:'Pronto para retirada',despachado:'Despachado / saiu para entrega',entregue:'Entregue'}[pedido.status_entrega]||'Aguardando preparação');const detalhe=document.createElement('small');detalhe.textContent=[pedido.tipo_entrega||'Tipo não definido',pedido.endereco_entrega,pedido.codigo_rastreio?'Rastreio: '+pedido.codigo_rastreio:null,pedido.previsao_entrega?'Previsão: '+new Date(pedido.previsao_entrega+'T12:00:00').toLocaleDateString('pt-BR'):null].filter(Boolean).join(' · ');linha.append(nome,estado,detalhe);entregas.append(linha)}}
 }
 
 async function carregarEstoqueAdmin() {
