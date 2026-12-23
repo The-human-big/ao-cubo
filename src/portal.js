@@ -474,8 +474,8 @@ function painel() {
           <a href="#admin-cadastro"><span>＋</span> Novo modelo</a>
           <a href="#admin-catalogo"><span>▦</span> Catálogo 3D</a>
           <a href="#admin-pedidos"><span>▤</span> Pedidos</a>
-          <a href="#admin-pagamentos"><span>＄</span> Pagamentos</a>
-          <a href="#admin-clientes"><span>♧</span> Controle de clientes</a>
+          <a href="#admin-entregas"><span>↗</span> Entregas</a>
+          <a href="#admin-estoque"><span>▣</span> Estoque</a>
           <a href="#admin-revendedores"><span>♙</span> Revendedores</a>
         </nav>
         <div class="admin-sidebar-bottom">
@@ -589,14 +589,16 @@ function painel() {
             <div id="admin-pedidos-lista" aria-live="polite"><p class="muted">Carregando pedidos…</p></div>
           </section>
 
-          <section class="painel-bloco admin-panel-card" id="admin-pagamentos">
-            <div class="admin-section-heading"><div><span class="admin-kicker">FINANCEIRO</span><h2>Pagamentos</h2><p>Pagamentos de compras adiantadas e valores pendentes de repasse.</p></div></div>
-            <div id="admin-pagamentos-lista" aria-live="polite"><p class="muted">Carregando pagamentos…</p></div>
+          <section class="painel-bloco admin-panel-card" id="admin-entregas">
+            <div class="admin-section-heading"><div><span class="admin-kicker">LOGÍSTICA</span><h2>Entregas de produtos acabados</h2><p>Acompanhe separação, despacho, retirada e confirmação de entrega.</p></div></div>
+            <div id="admin-entregas-lista" aria-live="polite"><p class="muted">Carregando entregas…</p></div>
           </section>
-          <section class="painel-bloco admin-panel-card" id="admin-clientes">
-            <div class="admin-section-heading"><div><span class="admin-kicker">CONTAS A RECEBER</span><h2>Controle de clientes</h2><p>Saldo acumulado, pedidos em aberto e baixa de repasses por revendedor.</p></div></div>
-            <div id="admin-clientes-lista" aria-live="polite"><p class="muted">Carregando clientes…</p></div>
+
+          <section class="painel-bloco admin-panel-card" id="admin-estoque">
+            <div class="admin-section-heading"><div><span class="admin-kicker">INVENTÁRIO</span><h2>Estoque de produtos acabados</h2><p>Cadastre a quantidade disponível e o limite mínimo de cada produto. A aprovação do pedido realiza a baixa automaticamente.</p></div></div>
+            <div id="admin-estoque-lista" aria-live="polite"><p class="muted">Carregando estoque…</p></div>
           </section>
+
           <section class="painel-bloco admin-panel-card" id="admin-revendedores">
             <div class="admin-section-heading">
               <div><span class="admin-kicker">REDE DE PARCEIROS</span><h2>Revendedores</h2><p>Gerencie acessos, convites e condições comerciais.</p></div>
@@ -694,8 +696,7 @@ function painel() {
   atualizarResumoAdmin()
   initSecaoRevendedores()
   carregarPedidosAdmin()
-  carregarPagamentosAdmin()
-  carregarControleClientes()
+  carregarEstoqueAdmin()
 }
 
 async function carregarPedidosAdmin() {
@@ -703,7 +704,7 @@ async function carregarPedidosAdmin() {
   if (!lista) return
   const { data, error } = await supabase
     .from('pedidos_revendedores')
-    .select('id,usuario_id,revendedor_id,revendedor_nome,itens,total,status,criado_em,modalidade_pagamento,forma_pagamento,pagamento_status,tipo_entrega,endereco_entrega,troco_para')
+    .select('id,usuario_id,revendedor_nome,itens,total,status,criado_em,modalidade_pagamento,pagamento_status,forma_pagamento,previsao_pagamento,pago_em,tipo_entrega,endereco_entrega,status_entrega,codigo_rastreio,previsao_entrega,observacao_entrega')
     .order('criado_em', { ascending: false })
     .limit(100)
   lista.innerHTML = ''
@@ -714,6 +715,15 @@ async function carregarPedidosAdmin() {
   if (!data?.length) { lista.innerHTML = '<p class="muted">Nenhum pedido registrado.</p>'; return }
   const estados = ['recebido', 'em_analise', 'aprovado', 'em_producao', 'enviado', 'concluido', 'cancelado']
   const nomes = { recebido: 'Recebido', em_analise: 'Em análise', aprovado: 'Aprovado', em_producao: 'Em produção', enviado: 'Enviado', concluido: 'Concluído', cancelado: 'Cancelado' }
+  const hoje = new Date().toISOString().slice(0, 10)
+  const moeda = (v) => v == null ? 'Total sob consulta' : Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+  const atualizar = async (id, campos, controle) => {
+    if (controle) controle.disabled = true
+    const { error } = await supabase.from('pedidos_revendedores').update(campos).eq('id', id)
+    if (controle) controle.disabled = false
+    if (error) { alert('Não foi possível salvar: ' + error.message); return false }
+    return true
+  }
   for (const pedido of data) {
     const card = document.createElement('article'); card.className = 'admin-order'
     const head = document.createElement('div'); head.className = 'admin-order-head'
@@ -721,93 +731,69 @@ async function carregarPedidosAdmin() {
     const date = document.createElement('span'); date.className = 'muted'; date.textContent = new Date(pedido.criado_em).toLocaleString('pt-BR')
     head.append(title, date)
     const itens = document.createElement('p'); itens.textContent = (Array.isArray(pedido.itens) ? pedido.itens : []).map(i => `${i.nome} × ${i.qtd}`).join(' · ') || 'Itens não informados'
-    const total = document.createElement('strong'); total.textContent = pedido.total == null ? 'Total sob consulta' : Number(pedido.total).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+    const total = document.createElement('strong'); total.className='admin-order-total'; total.textContent = moeda(pedido.total)
     const select = document.createElement('select'); select.setAttribute('aria-label', 'Status do pedido')
     for (const st of estados) { const opt = document.createElement('option'); opt.value=st; opt.textContent=nomes[st]; select.append(opt) }
     select.value = estados.includes(pedido.status) ? pedido.status : 'recebido'
-    select.onchange = async () => { select.disabled=true; const {error} = await supabase.from('pedidos_revendedores').update({status:select.value}).eq('id',pedido.id); select.disabled=false; if(error){alert('Não foi possível atualizar: '+error.message); select.value=pedido.status} else pedido.status=select.value }
-    const comercial = document.createElement('p')
-    comercial.className = 'muted'
-    comercial.textContent = pedido.modalidade_pagamento === 'repasse'
-      ? 'Modalidade: Repasse · pagamento posterior'
-      : `Modalidade: Compra adiantada · ${pedido.forma_pagamento === 'dinheiro' ? 'Dinheiro' : 'PIX'}`
-    const entregaInfo = document.createElement('p')
-    entregaInfo.className = 'muted'
-    entregaInfo.textContent = pedido.tipo_entrega === 'entrega'
-      ? `Entrega: ${pedido.endereco_entrega || 'endereço não informado'}`
-      : 'Entrega: retirada / combinar'
-    card.append(head, itens, total, comercial, entregaInfo, select); lista.append(card)
+    select.onchange = async () => {
+      const anterior = pedido.status; const ok = await atualizar(pedido.id,{status:select.value},select)
+      if (!ok) select.value=anterior; else { pedido.status=select.value; if(select.value==='aprovado' && anterior!=='aprovado') alert('Pedido aprovado. O estoque de produtos acabados será baixado pelo banco de dados.'); }
+    }
+
+    const financeiro = document.createElement('div'); financeiro.className='admin-order-panel'
+    const fh=document.createElement('h3'); fh.textContent='Pagamento'
+    const forma=document.createElement('select'); forma.setAttribute('aria-label','Modalidade de pagamento')
+    for(const [v,t] of [['repasse','Repasse (paga depois)'],['compra_adiantada','Compra adiantada']]){const o=document.createElement('option');o.value=v;o.textContent=t;forma.append(o)}
+    forma.value=pedido.modalidade_pagamento||'repasse'
+    const metodo=document.createElement('select'); metodo.setAttribute('aria-label','Forma de pagamento')
+    for(const [v,t] of [['pix','PIX'],['dinheiro','Dinheiro'],['transferencia','Transferência'],['outro','Outro']]){const o=document.createElement('option');o.value=v;o.textContent=t;metodo.append(o)}
+    metodo.value=pedido.forma_pagamento||'pix'; metodo.hidden=forma.value==='repasse'
+    forma.onchange=()=>{metodo.hidden=forma.value==='repasse'}
+    const previsao=document.createElement('input');previsao.type='date';previsao.setAttribute('aria-label','Previsão de pagamento');previsao.value=pedido.previsao_pagamento||''
+    const pg=document.createElement('select');pg.setAttribute('aria-label','Situação do pagamento')
+    for(const [v,t] of [['pendente','Não pago'],['pago','Pago']]){const o=document.createElement('option');o.value=v;o.textContent=t;pg.append(o)}
+    pg.value=pedido.pagamento_status||'pendente'
+    const atraso=pg.value!=='pago' && previsao.value && previsao.value<hoje
+    const aviso=document.createElement('span');aviso.className='payment-flag '+(pg.value==='pago'?'is-paid':'is-unpaid');aviso.textContent=pg.value==='pago'?'PAGAMENTO CONFIRMADO':(atraso?'PAGAMENTO ATRASADO':'PAGAMENTO PENDENTE')
+    const salvarPg=document.createElement('button');salvarPg.type='button';salvarPg.className='btn small';salvarPg.textContent='Salvar pagamento'
+    salvarPg.onclick=async()=>{const campos={modalidade_pagamento:forma.value,forma_pagamento:forma.value==='repasse'?null:metodo.value,previsao_pagamento:previsao.value||null,pagamento_status:pg.value,pago_em:pg.value==='pago'?(pedido.pago_em||new Date().toISOString()):null};if(await atualizar(pedido.id,campos,salvarPg)){Object.assign(pedido,campos);aviso.className='payment-flag '+(pg.value==='pago'?'is-paid':'is-unpaid');aviso.textContent=pg.value==='pago'?'PAGAMENTO CONFIRMADO':(previsao.value&&previsao.value<hoje?'PAGAMENTO ATRASADO':'PAGAMENTO PENDENTE')}}
+    financeiro.append(fh,forma,metodo,previsao,pg,aviso,salvarPg)
+
+    const entrega=document.createElement('div');entrega.className='admin-order-panel'
+    const eh=document.createElement('h3');eh.textContent='Entrega do produto acabado'
+    const tipo=document.createElement('select');tipo.setAttribute('aria-label','Tipo de entrega')
+    for(const [v,t] of [['retirada','Retirada'],['entrega','Entrega local'],['transportadora','Transportadora']]){const o=document.createElement('option');o.value=v;o.textContent=t;tipo.append(o)}
+    tipo.value=pedido.tipo_entrega||'retirada'
+    const endereco=document.createElement('input');endereco.placeholder='Endereço / local de retirada';endereco.setAttribute('aria-label','Endereço ou local de retirada');endereco.value=pedido.endereco_entrega||''
+    const se=document.createElement('select');se.setAttribute('aria-label','Status da entrega')
+    for(const [v,t] of [['aguardando','Aguardando preparação'],['preparando','Separando pedido'],['pronto','Pronto para retirada'],['despachado','Despachado / saiu para entrega'],['entregue','Entregue']]){const o=document.createElement('option');o.value=v;o.textContent=t;se.append(o)}
+    se.value=pedido.status_entrega||'aguardando'
+    const rastreio=document.createElement('input');rastreio.placeholder='Código de rastreio (opcional)';rastreio.setAttribute('aria-label','Código de rastreio');rastreio.value=pedido.codigo_rastreio||''
+    const pe=document.createElement('input');pe.type='date';pe.setAttribute('aria-label','Previsão de entrega');pe.value=pedido.previsao_entrega||''
+    const obs=document.createElement('input');obs.placeholder='Observação para a entrega';obs.setAttribute('aria-label','Observação da entrega');obs.value=pedido.observacao_entrega||''
+    const salvarEntrega=document.createElement('button');salvarEntrega.type='button';salvarEntrega.className='btn small';salvarEntrega.textContent='Salvar entrega'
+    salvarEntrega.onclick=async()=>{const campos={tipo_entrega:tipo.value,endereco_entrega:endereco.value.trim()||null,status_entrega:se.value,codigo_rastreio:rastreio.value.trim()||null,previsao_entrega:pe.value||null,observacao_entrega:obs.value.trim()||null};if(await atualizar(pedido.id,campos,salvarEntrega))Object.assign(pedido,campos)}
+    entrega.append(eh,tipo,endereco,se,rastreio,pe,obs,salvarEntrega)
+    card.append(head,itens,total,select,financeiro,entrega); lista.append(card)
   }
+  const entregas=document.querySelector('#admin-entregas-lista')
+  if(entregas){entregas.innerHTML='';for(const pedido of data){const linha=document.createElement('article');linha.className='admin-delivery-row';const nome=document.createElement('strong');nome.textContent=`#${String(pedido.id).slice(0,8).toUpperCase()} · ${pedido.revendedor_nome}`;const estado=document.createElement('span');estado.textContent=({aguardando:'Aguardando preparação',preparando:'Separando pedido',pronto:'Pronto para retirada',despachado:'Despachado / saiu para entrega',entregue:'Entregue'}[pedido.status_entrega]||'Aguardando preparação');const detalhe=document.createElement('small');detalhe.textContent=[pedido.tipo_entrega||'Tipo não definido',pedido.endereco_entrega,pedido.codigo_rastreio?'Rastreio: '+pedido.codigo_rastreio:null,pedido.previsao_entrega?'Previsão: '+new Date(pedido.previsao_entrega+'T12:00:00').toLocaleDateString('pt-BR'):null].filter(Boolean).join(' · ');linha.append(nome,estado,detalhe);entregas.append(linha)}}
 }
 
-
-async function carregarPagamentosAdmin() {
-  const lista = document.querySelector('#admin-pagamentos-lista')
-  if (!lista) return
-  const { data, error } = await supabase.from('pedidos_revendedores')
-    .select('id,revendedor_id,revendedor_nome,total,modalidade_pagamento,forma_pagamento,pagamento_status,criado_em')
-    .order('criado_em', { ascending: false }).limit(200)
-  lista.innerHTML = ''
-  if (error) { lista.textContent = `Não foi possível carregar pagamentos: ${error.message}`; return }
-  if (!data?.length) { lista.textContent = 'Nenhum lançamento financeiro.'; return }
-  for (const p of data) {
-    const card = document.createElement('article'); card.className = 'admin-order'
-    const nome = document.createElement('strong')
-    nome.textContent = `${p.revendedor_nome} · ${p.total == null ? 'Sob consulta' : Number(p.total).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`
-    const info = document.createElement('p'); info.className = 'muted'
-    info.textContent = p.modalidade_pagamento === 'repasse'
-      ? 'Repasse · forma de pagamento não aplicável · saldo a receber'
-      : `Compra adiantada · ${p.forma_pagamento === 'dinheiro' ? 'Dinheiro' : 'PIX'}`
-    const status = document.createElement('select')
-    status.setAttribute('aria-label', 'Situação do pagamento')
-    for (const [v,t] of [['aguardando','Aguardando'],['pendente','Pendente'],['pago','Pago'],['cancelado','Cancelado']]) {
-      const o=document.createElement('option'); o.value=v; o.textContent=t; status.append(o)
-    }
-    status.value = p.pagamento_status || (p.modalidade_pagamento === 'repasse' ? 'pendente' : 'aguardando')
-    status.onchange = async () => {
-      status.disabled=true
-      const {error:e} = await supabase.from('pedidos_revendedores').update({pagamento_status:status.value}).eq('id',p.id)
-      status.disabled=false
-      if(e){alert('Falha ao atualizar pagamento: '+e.message); status.value=p.pagamento_status || 'aguardando'}
-      else p.pagamento_status=status.value
-    }
-    card.append(nome, info, status); lista.append(card)
-  }
-}
-
-async function carregarControleClientes() {
-  const lista = document.querySelector('#admin-clientes-lista')
-  if (!lista) return
-  const [rv, pedidos] = await Promise.all([
-    supabase.from('revendedores').select('id,nome,email,modalidade_pagamento,ativo').order('nome'),
-    supabase.from('pedidos_revendedores').select('revendedor_id,total,pagamento_status,modalidade_pagamento')
-  ])
-  lista.innerHTML = ''
-  if (rv.error || pedidos.error) {
-    lista.textContent = `Não foi possível carregar o controle: ${(rv.error || pedidos.error).message}`
-    return
-  }
-  if (!rv.data?.length) { lista.textContent = 'Nenhum cliente cadastrado.'; return }
-  for (const r of rv.data) {
-    const lanc = (pedidos.data || []).filter(p => p.revendedor_id === r.id && p.modalidade_pagamento === 'repasse' && p.pagamento_status !== 'pago' && p.pagamento_status !== 'cancelado')
-    const saldo = lanc.reduce((s,p) => s + (Number(p.total) || 0), 0)
-    const card = document.createElement('article'); card.className = 'admin-order'
-    const nome = document.createElement('strong'); nome.textContent = r.nome
-    const email = document.createElement('p'); email.className = 'muted'; email.textContent = r.email || 'Sem e-mail'
-    const tipo = document.createElement('p'); tipo.className = 'muted'; tipo.textContent = r.modalidade_pagamento === 'repasse' ? 'Repasse' : 'Compra adiantada'
-    const saldoEl = document.createElement('strong'); saldoEl.textContent = `Saldo de repasse em aberto: ${saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}`
-    const qtd = document.createElement('p'); qtd.className = 'muted'; qtd.textContent = `${lanc.length} pedido(s) pendente(s)`
-    const quitar = document.createElement('button'); quitar.type='button'; quitar.className='btn small'; quitar.textContent='Dar baixa nos repasses'
-    quitar.disabled = !lanc.length
-    quitar.onclick = async () => {
-      if (!confirm(`Confirmar recebimento de ${saldo.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} de ${r.nome}?`)) return
-      quitar.disabled=true
-      const ids = lanc.map(p => p.id)
-      const {error:e} = await supabase.from('pedidos_revendedores').update({pagamento_status:'pago'}).in('id',ids)
-      if(e){alert('Não foi possível dar baixa: '+e.message); quitar.disabled=false}
-      else carregarControleClientes()
-    }
-    card.append(nome,email,tipo,saldoEl,qtd,quitar); lista.append(card)
+async function carregarEstoqueAdmin() {
+  const lista=document.querySelector('#admin-estoque-lista'); if(!lista)return
+  const {data,error}=await supabase.from('modelos').select('id,nome,estoque_atual,estoque_minimo').order('nome')
+  lista.innerHTML=''
+  if(error){lista.textContent='Não foi possível carregar o estoque. Execute a migração SQL antes de usar esta área.';return}
+  if(!data?.length){lista.textContent='Nenhum produto cadastrado.';return}
+  for(const produto of data){
+    const row=document.createElement('div');row.className='admin-stock-row'
+    const nome=document.createElement('strong');nome.textContent=produto.nome
+    const qtd=document.createElement('label');qtd.textContent='Quantidade';const input=document.createElement('input');input.type='number';input.min='0';input.step='1';input.value=produto.estoque_atual??0;input.setAttribute('aria-label',`Estoque de ${produto.nome}`);qtd.append(input)
+    const min=document.createElement('label');min.textContent='Estoque mínimo';const minimo=document.createElement('input');minimo.type='number';minimo.min='0';minimo.step='1';minimo.value=produto.estoque_minimo??0;minimo.setAttribute('aria-label',`Estoque mínimo de ${produto.nome}`);min.append(minimo)
+    const salvar=document.createElement('button');salvar.type='button';salvar.className='btn small';salvar.textContent='Salvar estoque'
+    salvar.onclick=async()=>{const a=Number(input.value),b=Number(minimo.value);if(!Number.isInteger(a)||a<0||!Number.isInteger(b)||b<0)return alert('Informe quantidades inteiras iguais ou maiores que zero.');salvar.disabled=true;const {error}=await supabase.from('modelos').update({estoque_atual:a,estoque_minimo:b}).eq('id',produto.id);salvar.disabled=false;if(error)return alert('Erro ao salvar estoque: '+error.message);produto.estoque_atual=a;produto.estoque_minimo=b;row.classList.toggle('is-low',a<=b);salvar.textContent='✓ Salvo';setTimeout(()=>salvar.textContent='Salvar estoque',1300)}
+    row.append(nome,qtd,min,salvar);row.classList.toggle('is-low',Number(produto.estoque_atual||0)<=Number(produto.estoque_minimo||0));lista.append(row)
   }
 }
 

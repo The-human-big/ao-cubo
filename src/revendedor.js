@@ -545,7 +545,7 @@ async function paginaCatalogo(rev) {
   historico.setAttribute('aria-busy', 'true')
   const { data: pedidos, error: erroPedidos } = await supabase
     .from('pedidos_revendedores')
-    .select('id,itens,total,status,criado_em')
+    .select('id,itens,total,status,criado_em,modalidade_pagamento,pagamento_status,previsao_pagamento,forma_pagamento,status_entrega,tipo_entrega,previsao_entrega,codigo_rastreio')
     .eq('usuario_id', user.id)
     .order('criado_em', { ascending: false })
     .limit(30)
@@ -583,7 +583,16 @@ async function paginaCatalogo(rev) {
       const total = document.createElement('strong')
       total.className = 'b2b-order-total'
       total.textContent = pedido.total == null ? 'Total sob consulta' : fmtBRL(Number(pedido.total))
-      item.append(cab, data, resumo, total)
+      const pagamento=document.createElement('div')
+      pagamento.className='b2b-payment '+(pedido.pagamento_status==='pago'?'is-paid':'is-unpaid')
+      const modo=pedido.modalidade_pagamento==='compra_adiantada'?'Compra adiantada':'Repasse'
+      const venc=pedido.previsao_pagamento?new Date(pedido.previsao_pagamento+'T12:00:00').toLocaleDateString('pt-BR'):'Aguardando previsão do administrador'
+      pagamento.textContent=(pedido.pagamento_status==='pago'?'PAGO':'PAGAMENTO PENDENTE')+' · '+modo+(pedido.forma_pagamento?' · '+pedido.forma_pagamento.toUpperCase():'')+' · Previsão: '+venc
+      const entrega=document.createElement('p')
+      entrega.className='b2b-delivery-info'
+      const nomeEntrega=({aguardando:'Aguardando preparação',preparando:'Separando pedido',pronto:'Pronto para retirada',despachado:'Despachado / saiu para entrega',entregue:'Entregue'}[pedido.status_entrega]||'Aguardando atualização')
+      entrega.textContent='Entrega: '+nomeEntrega+(pedido.tipo_entrega?' · '+pedido.tipo_entrega:'')+(pedido.previsao_entrega?' · Previsão: '+new Date(pedido.previsao_entrega+'T12:00:00').toLocaleDateString('pt-BR'):'')+(pedido.codigo_rastreio?' · Rastreio: '+pedido.codigo_rastreio:'')
+      item.append(cab, data, resumo, total, pagamento, entrega)
       historico.append(item)
     }
   }
