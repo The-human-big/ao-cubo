@@ -104,6 +104,7 @@ export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraWebp, paraNume
   let pedido = 0 // descarta respostas antigas quando a busca muda rápido
   let tamanhos = new Map()
   const abertos = new Set()
+  const tarefasCapas = new Map()
 
   async function medirStorage() {
     try {
@@ -158,6 +159,48 @@ export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraWebp, paraNume
       await medirStorage()
     })
     caixaStorage.append(limpar)
+  }
+
+  // Modelos antigos sem imagem recebem uma capa automaticamente, sem ação manual.
+  async function gerarCapaAutomatica(m, thumb) {
+    if (m.capa_path || tarefasCapas.has(m.id)) return tarefasCapas.get(m.id)
+    const arquivoAtual = m.arquivo_path
+    const tarefa = (async () => {
+      let novaCapa
+      try {
+        thumb.textContent = 'Gerando capa automaticamente…'
+        novaCapa = await enviarCapa(await capaDoModelo(urlPublica(arquivoAtual), m.formato))
+        const { data, error } = await supabase
+          .from('modelos')
+          .update({ capa_path: novaCapa })
+          .eq('id', m.id)
+          .eq('arquivo_path', arquivoAtual)
+          .is('capa_path', null)
+          .select('id')
+        if (error) throw error
+        if (!data?.length) {
+          await supabase.storage.from(BUCKET).remove([novaCapa])
+          novaCapa = null
+          return
+        }
+        m.capa_path = novaCapa
+        const img = el('img')
+        img.src = urlPublica(novaCapa)
+        img.alt = ''
+        img.loading = 'lazy'
+        img.decoding = 'async'
+        thumb.innerHTML = ''
+        thumb.append(img)
+        novaCapa = null // agora está vinculada ao registro
+        medirStorage()
+      } catch (err) {
+        if (novaCapa) await supabase.storage.from(BUCKET).remove([novaCapa])
+        console.warn(`Não foi possível gerar a capa de ${m.nome}:`, err)
+        thumb.textContent = 'Capa indisponível'
+      }
+    })()
+    tarefasCapas.set(m.id, tarefa)
+    try { await tarefa } finally { tarefasCapas.delete(m.id) }
   }
 
   async function carregar() {
@@ -228,7 +271,7 @@ export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraWebp, paraNume
       img.loading = 'lazy'
       img.decoding = 'async'
       thumb.append(img)
-    } else thumb.textContent = 'sem capa'
+    } else thumb.textContent = 'Gerando capa automaticamente…'
 
     const info = el('div', 'cat-info')
     const meta = [m.formato.toUpperCase(), m.preco != null ? fmtBRL(m.preco) : 'Sob consulta']
@@ -279,50 +322,133 @@ export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraWebp, paraNume
       marcadores.append(l)
     }
 
-    // Envia a capa nova, atualiza o registro e só então apaga a antiga
+    // A capa manual pode ser substituída; a anterior só é removida após salvar a nova no banco.
     async function substituirCapa(btn, textoOcupado, criarImagem) {
       const texto = btn.textContent
       btn.disabled = true
       btn.textContent = textoOcupado
-      let novo
+      let novaCapa
       try {
         const antiga = m.capa_path
-        novo = await enviarCapa(await criarImagem())
+        novaCapa = await enviarCapa(await criarImagem())
         const { data, error } = await supabase
-          .from('modelos').update({ capa_path: novo }).eq('id', m.id).select('id')
+          .from('modelos').update({ capa_path: novaCapa }).eq('id', m.id).select('id')
         if (error) throw error
         if (!data?.length) throw new Error('Não foi possível atualizar o modelo (sem permissão?).')
-        novo = null // já está em uso: não apagar em caso de erro daqui em diante
+        m.capa_path = novaCapa
+        novaCapa = null
         if (antiga) {
-          // Sem permissão o Storage não devolve erro, só uma lista vazia
-          const { data: apagados, error: erroArq } = await supabase.storage.from(BUCKET).remove([antiga])
-          if (erroArq || !apagados?.length) {
-            alert('Capa trocada, mas a imagem antiga não foi apagada. Verifique a política de exclusão do Storage.')
+          const { data: removidos, error: erroArq } = await supabase.storage.from(BUCKET).remove([antiga])
+          if (erroArq || !removidos?.length) {
+            alert('Capa atualizada, mas a imagem antiga não foi apagada. Verifique a política de exclusão do Storage.')
           }
         }
         atualizarTudo()
       } catch (err) {
-        // não deixa a capa nova ocupando espaço se o registro não foi atualizado
-        if (novo) await supabase.storage.from(BUCKET).remove([novo])
+        if (novaCapa) await supabase.storage.from(BUCKET).remove([novaCapa])
         alert('Erro: ' + (err.message || err))
         btn.disabled = false
         btn.textContent = texto
       }
     }
 
-    const trocar = botao('Trocar capa', () => {
+    const trocarCapa = botao('Trocar capa', () => {
       const entrada = el('input')
       entrada.type = 'file'
       entrada.accept = 'image/*'
       entrada.onchange = () => {
         const arquivo = entrada.files[0]
-        if (arquivo) substituirCapa(trocar, 'Enviando…', () => paraWebp(arquivo))
+        if (arquivo) substituirCapa(trocarCapa, 'Enviando…', () => paraWebp(arquivo))
       }
       entrada.click()
     }, { aria: `Trocar a capa de ${m.nome}` })
 
-    const capa = botao(m.capa_path ? 'Refazer capa 3D' : 'Gerar capa 3D', () =>
-      substituirCapa(capa, 'Gerando…', () => capaDoModelo(urlPublica(m.arquivo_path), m.formato)))
+    const renomear = botao('Renomear', async () => {
+      const nome = prompt('Novo nome do modelo:', m.nome)
+      if (nome === null) return
+      const novoNome = nome.trim()
+      if (!novoNome) return alert('O nome não pode ficar vazio.')
+      if (novoNome === m.nome) return
+      renomear.disabled = true
+      try {
+        const { data, error } = await supabase
+          .from('modelos').update({ nome: novoNome }).eq('id', m.id).select('id')
+        if (error) throw error
+        if (!data?.length) throw new Error('Não foi possível renomear o modelo (sem permissão?).')
+        m.nome = novoNome
+        atualizarTudo()
+      } catch (err) {
+        alert('Erro ao renomear: ' + (err.message || err))
+      } finally {
+        renomear.disabled = false
+      }
+    })
+
+    const trocarArquivo = botao('Trocar arquivo 3D', () => {
+      const entrada = el('input')
+      entrada.type = 'file'
+      entrada.accept = '.stl,.obj,.3mf,.glb'
+      entrada.onchange = async () => {
+        const arquivo = entrada.files[0]
+        if (!arquivo) return
+        const formato = arquivo.name.split('.').pop().toLowerCase()
+        if (!['stl', 'obj', '3mf', 'glb'].includes(formato)) {
+          alert('Formato não suportado. Use STL, OBJ, 3MF ou GLB.')
+          return
+        }
+        trocarArquivo.disabled = true
+        const texto = trocarArquivo.textContent
+        trocarArquivo.textContent = 'Atualizando…'
+        let novoArquivo
+        let novaCapa
+        try {
+          // Aguarda uma eventual geração automática para não disputar a capa do mesmo modelo.
+          await tarefasCapas.get(m.id)
+          const arquivoAntigo = m.arquivo_path
+          const capaAntiga = m.capa_path
+          novoArquivo = `${crypto.randomUUID()}.${formato}`
+          const upload = await supabase.storage.from(BUCKET).upload(novoArquivo, arquivo, { cacheControl: '31536000' })
+          if (upload.error) throw upload.error
+
+          const atualizacao = { arquivo_path: novoArquivo, formato }
+          // Se não há imagem cadastrada, cria a capa a partir do arquivo recém-enviado.
+          if (!capaAntiga) {
+            const objUrl = URL.createObjectURL(arquivo)
+            try { novaCapa = await enviarCapa(await capaDoModelo(objUrl, formato)) }
+            finally { URL.revokeObjectURL(objUrl) }
+            atualizacao.capa_path = novaCapa
+          }
+
+          const { data, error } = await supabase
+            .from('modelos').update(atualizacao).eq('id', m.id).select('id')
+          if (error) throw error
+          if (!data?.length) throw new Error('Não foi possível atualizar o registro do modelo (sem permissão?).')
+
+          // O mesmo registro foi atualizado; agora remove os objetos que deixaram de ser usados.
+          m.arquivo_path = novoArquivo
+          m.formato = formato
+          if (novaCapa) m.capa_path = novaCapa
+          novoArquivo = null
+          novaCapa = null
+          const antigos = [arquivoAntigo].filter(Boolean)
+          if (antigos.length) {
+            const { data: removidos, error: erroArq } = await supabase.storage.from(BUCKET).remove(antigos)
+            if (erroArq || removidos?.length !== antigos.length) {
+              alert('Arquivo atualizado, mas não foi possível confirmar a remoção de todos os arquivos antigos. Verifique a política de exclusão do Storage.')
+            }
+          }
+          atualizarTudo()
+        } catch (err) {
+          const lixo = [novoArquivo, novaCapa].filter(Boolean)
+          if (lixo.length) await supabase.storage.from(BUCKET).remove(lixo)
+          alert('Erro ao trocar arquivo: ' + (err.message || err))
+        } finally {
+          trocarArquivo.disabled = false
+          trocarArquivo.textContent = texto
+        }
+      }
+      entrada.click()
+    })
 
     const precos = botao('Preços', async () => {
       const p = prompt('Preço em R$ (vazio = Sob consulta):', m.preco ?? '')
@@ -352,17 +478,18 @@ export function initCatalogoAdmin({ capaDoModelo, enviarCapa, paraWebp, paraNume
 
     const acoes = el('div', 'cat-grupo')
     acoes.append(
+      renomear,
+      trocarArquivo,
       precos,
-      trocar,
-      capa,
+      trocarCapa,
       botao('Abrir', () => window.open(link, '_blank')),
       botao('Copiar link', async () => { await navigator.clipboard.writeText(link); alert('Link copiado!') }),
-      botao('WhatsApp', () => window.open('https://wa.me/?text=' + encodeURIComponent('Veja o seu modelo 3D: ' + link))),
       excluir,
     )
     painel.append(marcadores, acoes)
 
     item.append(thumb, info, selos, gerenciar, painel)
+    if (!m.capa_path) gerarCapaAutomatica(m, thumb)
     return item
   }
 
