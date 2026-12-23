@@ -55,9 +55,19 @@ export const mapearCampos = (erros, mapa) =>
 // Preço de revenda: usa preco_revenda se existir; senão aplica o desconto % do revendedor
 export function precoRevenda(produto, desconto = 0) {
   const p = produto || {}
-  if (p.preco_revenda != null) return Number(p.preco_revenda)
-  if (p.preco == null) return null
-  const fator = 1 - (Number(desconto) || 0) / 100
+  // Preço fixo definido pelo administrador tem prioridade, inclusive R$ 0,00.
+  if (p.preco_revenda !== null && p.preco_revenda !== undefined && p.preco_revenda !== '') {
+    const fixo = Number(p.preco_revenda)
+    return Number.isFinite(fixo) ? fixo : null
+  }
+  if (p.preco == null || p.preco === '') return null
+
+  // Aceita tanto o percentual numérico quanto o objeto do revendedor.
+  const percentual = typeof desconto === 'object'
+    ? Number(desconto?.desconto)
+    : Number(desconto)
+  const descontoAplicado = Number.isFinite(percentual) ? percentual : 0
+  const fator = 1 - descontoAplicado / 100
   return Math.round(Number(p.preco) * fator * 100) / 100
 }
 

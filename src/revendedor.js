@@ -470,7 +470,7 @@ async function paginaCatalogo(rev) {
       }
 
       for (const m of filtrados) {
-        const precoRev = precoRevenda(m, rev)
+        const precoRev = precoRevenda(m, rev.desconto)
         const card = document.createElement('article')
         card.className = 'produto-card'
 
