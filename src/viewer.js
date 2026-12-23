@@ -4,6 +4,7 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { aplicarCores3mf } from './cores3mf.js'
 
 const LOADERS = { stl: STLLoader, obj: OBJLoader, '3mf': ThreeMFLoader, glb: GLTFLoader }
 
@@ -16,6 +17,21 @@ function lerArquivo(Loader, url, onProgress) {
       erro
     )
   )
+}
+
+// 3MF: baixa o arquivo uma vez só, para ler a geometria e as cores do mesmo conteúdo
+async function ler3mf(url, onProgress) {
+  const buffer = await new Promise((ok, erro) =>
+    new THREE.FileLoader().setResponseType('arraybuffer').load(
+      url,
+      ok,
+      (e) => e.lengthComputable && onProgress?.(e.loaded / e.total),
+      erro
+    )
+  )
+  const grupo = new ThreeMFLoader().parse(buffer)
+  aplicarCores3mf(grupo, buffer)
+  return grupo
 }
 
 // Libera geometrias e materiais da GPU
@@ -115,7 +131,9 @@ export function createViewer(container) {
     const Loader = LOADERS[f]
     if (!Loader) throw new Error('Formato não suportado: ' + formato)
 
-    const dado = await lerArquivo(Loader, url, onProgress)
+    const dado = f === '3mf'
+      ? await ler3mf(url, onProgress)
+      : await lerArquivo(Loader, url, onProgress)
     if (!rodando) throw new Error('Visualizador encerrado')
 
     let obj
