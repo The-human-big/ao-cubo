@@ -14,10 +14,10 @@ const app = () => document.querySelector('#app')
 
 /* ---------- Auxiliares de tela ---------- */
 
-function montar(html, { largura = 'narrow', topo = true, extraTopo = '' } = {}) {
+function montar(html, { largura = 'narrow', topo = true, extraTopo = '', atacado = false } = {}) {
   app().innerHTML = `
     <main class="portal ${largura}" id="conteudo" tabindex="-1">
-      ${topo ? topoPortal(extraTopo) : ''}
+      ${topo ? topoPortal(extraTopo, { atacado }) : ''}
       ${html}
     </main>`
   ligarContador()
@@ -369,7 +369,7 @@ async function paginaCatalogo(rev) {
       <a href="#rev-catalogo">Catálogo</a>
       <a href="#rev-pedidos">Meus pedidos</a>
       <a href="#rev-conta">Minha conta</a>
-      <a href="#/carrinho">Carrinho <span id="rev-nav-cart"></span></a>
+      <a href="#/revendedor/carrinho">Carrinho <span id="rev-nav-cart"></span></a>
     </nav>
 
     <section class="b2b-metrics" aria-label="Resumo da conta">
@@ -394,7 +394,7 @@ async function paginaCatalogo(rev) {
           <h2>Catálogo de atacado</h2>
           <p class="muted">Os valores exibidos já consideram sua condição comercial.</p>
         </div>
-        <a href="#/carrinho" class="btn small btn-ghost">Ver carrinho</a>
+        <a href="#/revendedor/carrinho" class="btn small btn-ghost">Ver carrinho</a>
       </div>
       <label class="b2b-search">
         <span>Buscar produto</span>
@@ -432,7 +432,8 @@ async function paginaCatalogo(rev) {
     </section>`,
   {
     largura: '',
-    extraTopo: '<a href="#/carrinho" class="btn small btn-ghost">Carrinho</a><button id="sair-rev" type="button" class="btn small btn-ghost">Sair</button>',
+    atacado: true,
+    extraTopo: '<a href="#/revendedor/carrinho" class="btn small btn-ghost">Carrinho</a><button id="sair-rev" type="button" class="btn small btn-ghost">Sair</button>',
   })
 
   document.querySelector('#sair-rev').onclick = () => sair()

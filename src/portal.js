@@ -85,7 +85,8 @@ export function initPortal() {
 
   if (h.startsWith('#/modelo/')) rota = () => paginaPublica(h.split('/')[2])
   else if (h === '#/loja') rota = paginaLoja
-  else if (h === '#/carrinho') rota = paginaCarrinho
+  else if (h === '#/carrinho') rota = () => paginaCarrinho()
+  else if (h === '#/revendedor/carrinho') rota = () => paginaCarrinho(true)
   else if (h === '#/admin') rota = paginaAdmin
   else if (h.startsWith('#/revendedor/cadastro')) {
     const token = new URLSearchParams(h.split('?')[1] || '').get('token')

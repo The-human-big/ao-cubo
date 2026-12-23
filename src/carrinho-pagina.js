@@ -3,23 +3,28 @@ import { supabase } from './supabase.js'
 import { topoPortal } from './topo.js'
 import {
   getCarrinho, remover, mudarQtd, limpar, fmtBRL, itensTexto,
-  totalTexto, ligarContador, ehAtacado, codigoItem,
+  totalTexto, ligarContador, codigoItem,
 } from './carrinho.js'
 
-export function paginaCarrinho() {
-  document.title = 'Carrinho · Ao Cubo³'
+export function paginaCarrinho(atacado = false) {
+  const titulo = atacado ? 'Carrinho de atacado' : 'Carrinho'
+  const voltar = atacado ? '#/revendedor' : '#/loja'
+  document.title = `${titulo} · Ao Cubo³`
   const app = document.querySelector('#app')
-  const topo = topoPortal('<a href="#/loja" class="btn small btn-ghost">← Loja</a>')
+  const topo = topoPortal(
+    `<a href="${voltar}" class="btn small btn-ghost">← ${atacado ? 'Catálogo' : 'Loja'}</a>`,
+    { atacado },
+  )
 
-  if (!getCarrinho().length) {
+  if (!getCarrinho(atacado).length) {
     app.innerHTML = `
       <main class="portal narrow" id="conteudo" tabindex="-1">
         ${topo}
         <div class="carrinho-vazio">
           <span class="eyebrow">SEU PEDIDO</span>
-          <h1>Carrinho vazio</h1>
+          <h1>${titulo} vazio</h1>
           <p class="muted">Você ainda não adicionou nenhum produto. Explore a loja e escolha seus modelos favoritos.</p>
-          <a class="btn" href="#/loja">Ver produtos</a>
+          <a class="btn" href="${voltar}">Ver produtos</a>
         </div>
       </main>`
     ligarContador()
@@ -31,7 +36,7 @@ export function paginaCarrinho() {
       ${topo}
       <section class="p-head">
         <span class="eyebrow">SEU PEDIDO</span>
-        <h1>Carrinho</h1>
+        <h1>${titulo}</h1>
       </section>
       <div id="carrinho-lista" class="carrinho-lista"></div>
       <div class="carrinho-resumo">
@@ -46,35 +51,9 @@ export function paginaCarrinho() {
 
   const lista = document.querySelector('#carrinho-lista')
 
-  const finalizar = document.querySelector('#finalizar')
-
-  // Recalculado a cada mudança: o carrinho pode deixar de ser misto
-  function estadoAtacado() {
-    const itens = getCarrinho()
-    const qtdAtacado = itens.filter(ehAtacado).length
-    return {
-      temAtacado: qtdAtacado > 0,
-      carrinhoMisto: qtdAtacado > 0 && qtdAtacado !== itens.length,
-    }
-  }
-
-  function atualizarFinalizar() {
-    const { temAtacado, carrinhoMisto } = estadoAtacado()
-    finalizar.textContent = temAtacado ? 'Registrar pedido e abrir WhatsApp' : 'Finalizar no WhatsApp'
-    finalizar.disabled = carrinhoMisto
-    document.querySelector('.b2b-cart-note')?.remove()
-    if (!temAtacado) return
-    const aviso = document.createElement('p')
-    aviso.className = 'muted b2b-cart-note'
-    aviso.textContent = carrinhoMisto
-      ? 'Seu carrinho mistura produtos de varejo e atacado. Remova uma das modalidades para continuar.'
-      : 'Pedido de revenda: a solicitação será registrada no seu histórico e enviada pelo WhatsApp.'
-    document.querySelector('.carrinho-resumo').append(aviso)
-  }
-
   function render() {
-    const c = getCarrinho()
-    if (!c.length) return paginaCarrinho()
+    const c = getCarrinho(atacado)
+    if (!c.length) return paginaCarrinho(atacado)
 
     lista.innerHTML = ''
     for (const i of c) {
@@ -94,12 +73,8 @@ export function paginaCarrinho() {
       }
 
       const nome = document.createElement('strong')
-      nome.textContent = ehAtacado(i) ? `${i.nome} (atacado)` : i.nome
-
       const cod = codigoItem(i)
-      nome.textContent = ehAtacado(i)
-  ?   `${i.nome} (atacado) · #${cod}`
-  :   `${i.nome} · #${cod}`
+      nome.textContent = `${i.nome} · #${cod}`
 
       const preco = document.createElement('span')
       preco.className = 'muted'
@@ -133,21 +108,28 @@ export function paginaCarrinho() {
       lista.append(row)
     }
 
-    document.querySelector('#carrinho-total').textContent = totalTexto()
-    atualizarFinalizar()
+    document.querySelector('#carrinho-total').textContent = totalTexto(atacado)
   }
 
   render()
 
+  const finalizar = document.querySelector('#finalizar')
+  if (atacado) {
+    finalizar.textContent = 'Registrar pedido e abrir WhatsApp'
+    const aviso = document.createElement('p')
+    aviso.className = 'muted b2b-cart-note'
+    aviso.textContent = 'Pedido de revenda: a solicitação será registrada no seu histórico e enviada pelo WhatsApp.'
+    document.querySelector('.carrinho-resumo').append(aviso)
+  }
+
  finalizar.onclick = async () => {
-  const itens = getCarrinho()
-  const { temAtacado, carrinhoMisto } = estadoAtacado()
+  const itens = getCarrinho(atacado)
   const msg =
-    `Olá! Vim pela ${temAtacado ? 'área do revendedor' : 'loja'} da Ao Cubo³ e quero fazer um pedido:\n\n` +
-    `${itensTexto()}\n\nTotal: ${totalTexto()}\n\n` +
+    `Olá! Vim pela ${atacado ? 'área do revendedor' : 'loja'} da Ao Cubo³ e quero fazer um pedido:\n\n` +
+    `${itensTexto(atacado)}\n\nTotal: ${totalTexto(atacado)}\n\n` +
     `Aguardo instruções de pagamento e envio.`
 
-  if (!temAtacado) {
+  if (!atacado) {
     window.open(
       `https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent(msg)}`,
       '_blank',
@@ -156,7 +138,6 @@ export function paginaCarrinho() {
     return
   }
 
-  if (carrinhoMisto) return
   // Com 'noopener' o window.open devolve null; por isso o opener é cortado à mão
   const janela = window.open('', '_blank')
   if (janela) janela.opener = null
@@ -191,12 +172,12 @@ export function paginaCarrinho() {
 
     if (error) throw error
 
-    limpar()
+    limpar(true)
     const msgFinal = `${msg}\nNúmero da solicitação: ${pedido.id}`
     const url = `https://wa.me/${CONTATO.whatsapp}?text=${encodeURIComponent(msgFinal)}`
     if (janela) {
       janela.location.href = url
-      paginaCarrinho() // esta aba continua aberta: mostra o carrinho já vazio
+      paginaCarrinho(true) // esta aba continua aberta: mostra o carrinho já vazio
     } else window.location.href = url
   } catch (err) {
     console.error(err)
