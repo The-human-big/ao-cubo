@@ -7,6 +7,7 @@ import { adicionar, ligarContador, fmtBRL } from './carrinho.js'
 import { paginaRevendedor, paginaRevendedorCadastro, paginaRedefinirSenha } from './revendedor.js'
 import { htmlSecaoRevendedores, initSecaoRevendedores } from './revendedor-admin.js'
 import { topoPortal } from './topo.js'
+import { htmlCatalogoAdmin, initCatalogoAdmin } from './admin-catalogo.js'
 import { htmlOrb, htmlCarregando } from './orb.js'
 import {
   htmlCampo, ligarMostrarSenha, aplicarErros, aplicarErroCampo,
@@ -578,7 +579,7 @@ function painel() {
               <div><span class="admin-kicker">ACERVO DIGITAL</span><h2>Modelos enviados</h2><p>Visualize e gerencie os modelos cadastrados.</p></div>
               <label class="admin-search"><span>⌕</span><input id="admin-busca-modelo" type="search" placeholder="Buscar modelo..." aria-label="Buscar modelo"></label>
             </div>
-            <div id="lista"></div>
+            ${htmlCatalogoAdmin()}
           </section>
 
           <section class="painel-bloco admin-panel-card" id="admin-pedidos">
@@ -610,11 +611,8 @@ function painel() {
     })
   })
 
-  document.querySelector('#admin-busca-modelo').addEventListener('input', (e) => {
-    const termo = e.target.value.trim().toLocaleLowerCase('pt-BR')
-    document.querySelectorAll('#lista .row').forEach((row) => {
-      row.hidden = !row.textContent.toLocaleLowerCase('pt-BR').includes(termo)
-    })
+  const catalogo = initCatalogoAdmin({
+    capaDoModelo, enviarCapa, paraNumero, linkDe, aoMudar: atualizarResumoAdmin,
   })
 
   document.querySelector('#f-up').onsubmit = async (e) => {
@@ -671,7 +669,7 @@ function painel() {
 
       msg.textContent = 'Modelo enviado!'
       form.reset()
-      listar()
+      catalogo.recarregar()
       atualizarResumoAdmin()
     } catch (err) {
       console.error(err)
@@ -683,7 +681,6 @@ function painel() {
     }
   }
 
-  listar()
   atualizarResumoAdmin()
   initSecaoRevendedores()
   carregarPedidosAdmin()
@@ -737,139 +734,4 @@ async function atualizarResumoAdmin() {
   set('admin-total-loja', modelos.error ? '—' : itens.filter((m) => m.disponivel).length)
   set('admin-total-publicos', modelos.error ? '—' : itens.filter((m) => m.publico && !m.somente_admin).length)
   set('admin-total-revendedores', revendedores.error ? '—' : (revendedores.data || []).length)
-}
-
-async function listar() {
-  const lista = document.querySelector('#lista')
-  if (!lista) return
-  lista.setAttribute('aria-busy', 'true')
-  lista.innerHTML = htmlCarregando('Carregando modelos…', { tamanho: 88, classe: 'orb-loader-lista' })
-
-  const { data, error } = await supabase
-    .from('modelos')
-    .select('*')
-    .order('criado_em', { ascending: false })
-
-  lista.setAttribute('aria-busy', 'false')
-
-  if (error) {
-    console.error(error)
-    lista.innerHTML = ''
-    const p = document.createElement('p')
-    p.className = 'muted'
-    p.textContent = 'Erro ao listar: ' + error.message
-    lista.append(p)
-    return
-  }
-
-  lista.innerHTML = ''
-  if (!data.length) {
-    lista.innerHTML = '<p class="muted">Nenhum modelo enviado ainda.</p>'
-    return
-  }
-
-  const botao = (txt, fn, aria = '') => {
-    const b = document.createElement('button')
-    b.className = 'btn small'
-    b.textContent = txt
-    if (aria) b.setAttribute('aria-label', aria)
-    b.onclick = fn
-    return b
-  }
-
-  for (const m of data) {
-    const link = linkDe(m.id)
-    const row = document.createElement('div')
-    row.className = 'row'
-
-    const thumb = document.createElement('div')
-    thumb.className = 'thumb'
-    if (m.capa_path) {
-      const img = document.createElement('img')
-      img.src = urlPublica(m.capa_path)
-      img.alt = ''
-      img.loading = 'lazy'
-      thumb.append(img)
-    } else {
-      thumb.textContent = 'sem capa'
-    }
-
-    const t = document.createElement('strong')
-    const precoTxt = m.preco != null ? fmtBRL(m.preco) : 'Sob consulta'
-    const revTxt = m.preco_revenda != null ? ` · revenda ${fmtBRL(m.preco_revenda)}` : ''
-    t.textContent = `${m.nome} (${m.formato.toUpperCase()}) · ${precoTxt}${revTxt}`
-
-    const marcador = (coluna, texto) => {
-      const l = document.createElement('label')
-      l.className = 'check'
-      const c = document.createElement('input')
-      c.type = 'checkbox'
-      c.checked = !!m[coluna]
-      c.setAttribute('aria-label', `${texto} — ${m.nome}`)
-      c.onchange = async () => {
-        const { error } = await supabase.from('modelos').update({ [coluna]: c.checked }).eq('id', m.id)
-        if (error) { alert('Erro: ' + error.message); c.checked = !c.checked }
-      }
-      l.append(c, ' ' + texto)
-      return l
-    }
-
-    const gerar = botao(m.capa_path ? 'Refazer capa' : 'Gerar capa', async () => {
-      gerar.disabled = true
-      gerar.textContent = 'Gerando…'
-      try {
-        const blob = await capaDoModelo(urlPublica(m.arquivo_path), m.formato)
-        const novo = await enviarCapa(blob)
-        const { error } = await supabase.from('modelos').update({ capa_path: novo }).eq('id', m.id)
-        if (error) throw error
-        if (m.capa_path) await supabase.storage.from(BUCKET).remove([m.capa_path])
-        listar()
-      } catch (err) {
-        alert('Erro: ' + (err.message || err))
-        gerar.disabled = false
-        gerar.textContent = 'Gerar capa'
-      }
-    }, m.capa_path ? `Refazer capa de ${m.nome}` : `Gerar capa de ${m.nome}`)
-
-    const precos = botao('Preços', async () => {
-      const p = prompt('Preço em R$ (vazio = Sob consulta):', m.preco ?? '')
-      if (p === null) return
-      const r = prompt('Preço de revenda em R$ (vazio = usar o desconto % do revendedor):', m.preco_revenda ?? '')
-      if (r === null) return
-      const preco = paraNumero(p)
-      const preco_revenda = paraNumero(r)
-      if (Number.isNaN(preco) || Number.isNaN(preco_revenda)) return alert('Valor inválido.')
-      const { error } = await supabase.from('modelos').update({ preco, preco_revenda }).eq('id', m.id)
-      if (error) return alert('Erro: ' + error.message)
-      listar()
-    }, `Editar preços de ${m.nome}`)
-
-    row.append(
-      thumb,
-      t,
-      marcador('publico', 'Galeria'),
-      marcador('destaque', 'Destaque'),
-      marcador('mais_vendido', 'Mais vendido'),
-      marcador('disponivel', 'Loja'),
-      marcador('somente_admin', 'Somente Admin'),
-      precos,
-      gerar,
-      botao('Abrir', () => window.open(link, '_blank'), `Abrir página de ${m.nome}`),
-      botao('Copiar link', async () => { await navigator.clipboard.writeText(link); alert('Link copiado!') }, `Copiar link de ${m.nome}`),
-      botao('WhatsApp', () => window.open('https://wa.me/?text=' + encodeURIComponent('Veja o seu modelo 3D: ' + link)), `Enviar ${m.nome} pelo WhatsApp`),
-      botao('Excluir', async () => {
-        if (!confirm('Excluir este modelo?')) return
-        // Apaga primeiro o registro; só remove os arquivos se isso realmente funcionou
-        const { data: apagados, error } = await supabase
-          .from('modelos').delete().eq('id', m.id).select('id')
-        if (error) return alert('Erro: ' + error.message)
-        if (!apagados?.length) return alert('Não foi possível excluir (sem permissão?).')
-        const arquivos = [m.arquivo_path, m.capa_path].filter(Boolean)
-        await supabase.storage.from(BUCKET).remove(arquivos)
-        listar()
-      }, `Excluir ${m.nome}`)
-    )
-    lista.append(row)
-  }
-  atualizarResumoAdmin()
 }
